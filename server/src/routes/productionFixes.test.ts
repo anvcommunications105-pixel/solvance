@@ -483,31 +483,45 @@ describe('Solvance Production Issue Resolution E2E QA', () => {
     expect(deniedDial.body.code).toBe('CLICK_TO_CALL_DISABLED');
   });
 
-  it('supports optional per-user Device SIM (tel:) calling mode with ₹0 VoBiz credits and full-mobile guard', async () => {
+  it('removes Device SIM calling endpoints and keeps VoBiz WebRTC as the only route', async () => {
     const tAdmin = makeToken('usr-a1', 'Agency Admin', 'ag-1', 'Alpha Admin');
     const tA = makeToken('usr-e1', 'Employee', 'ag-1', 'Caller A');
 
-    // Switch Caller A to device_sim mode
     const switchRes = await apiReq(baseUrl, 'PATCH', '/api/telephony/my-calling-mode', tA, {
       callingMode: 'device_sim',
     });
-    expect(switchRes.status).toBe(200);
-    expect(switchRes.body.callingMode).toBe('device_sim');
+    expect(switchRes.status).toBe(404);
 
-    // Caller A lacks viewFullMobile by default -> blocked from Device SIM (prevents leaking masked number to tel:)
-    const maskedBlocked = await apiReq(baseUrl, 'POST', '/api/telephony/calls/device-sim-log', tA, {
-      accountId: 'acc-a',
-    });
-    expect(maskedBlocked.status).toBe(403);
-    expect(maskedBlocked.body.code).toBe('FULL_MOBILE_PERMISSION_REQUIRED');
-
-    // Agency Admin has viewFullMobile -> succeeds with tel:+919811112222 and ₹0 VoBiz cost
     const adminSim = await apiReq(baseUrl, 'POST', '/api/telephony/calls/device-sim-log', tAdmin, {
       accountId: 'acc-a',
     });
-    expect(adminSim.status).toBe(201);
-    expect(adminSim.body.telUri).toBe('tel:+919811112222');
-    expect(adminSim.body.call.costInr).toBe(0);
-    expect(adminSim.body.call.source).toBe('device_sim');
+    expect(adminSim.status).toBe(404);
+
+    const cfgRes = await apiReq(baseUrl, 'GET', '/api/telephony/softphone-config', tA);
+    expect(cfgRes.status).toBe(200);
+    expect(cfgRes.body.callingMode).toBeUndefined();
+    expect(cfgRes.body.allowDeviceSimCalling).toBeUndefined();
+  });
+
+  it('blocks non-explicit automatic outgoing call requests and deduplicates rapid repeats', async () => {
+    const tAdmin = makeToken('usr-a1', 'Agency Admin', 'ag-1', 'Alpha Admin');
+    const tA = makeToken('usr-e1', 'Employee', 'ag-1', 'Caller A');
+
+    const autoWebrtc = await apiReq(baseUrl, 'POST', '/api/telephony/calls/webrtc-session', tAdmin, {
+      action: 'start',
+      callUuid: 'webrtc-auto-test-1',
+      from: '+918064272030',
+      to: '+919811112222',
+      explicitUserAction: false,
+    });
+    expect(autoWebrtc.status).toBe(403);
+    expect(autoWebrtc.body.code).toBe('AUTO_CALL_BLOCKED');
+
+    const autoDialAccount = await apiReq(baseUrl, 'POST', '/api/telephony/calls/dial-account', tA, {
+      accountId: 'acc-a',
+      explicitUserAction: false,
+    });
+    expect(autoDialAccount.status).toBe(403);
+    expect(autoDialAccount.body.code).toBe('AUTO_CALL_BLOCKED');
   });
 });

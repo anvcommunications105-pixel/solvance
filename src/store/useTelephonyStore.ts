@@ -77,8 +77,6 @@ interface TelephonyState {
   assignedMobileNumber: string | null;
   canEditCallerId: boolean;
   dialMode: 'live' | 'test';
-  callingMode: 'vobiz' | 'device_sim';
-  allowDeviceSimCalling: boolean;
   numbers: VobizNumberOption[];
   muted: boolean;
   onHold: boolean;
@@ -94,12 +92,9 @@ interface TelephonyState {
     assignedMobileNumber?: string | null;
     canEditCallerId?: boolean;
     dialMode?: 'live' | 'test';
-    callingMode?: 'vobiz' | 'device_sim';
-    allowDeviceSimCalling?: boolean;
     walletBalanceInr?: number;
     lowWalletWarningInr?: number;
   }) => void;
-  setCallingMode: (mode: 'vobiz' | 'device_sim') => Promise<void>;
   setCallerId: (num: string) => void;
   setActiveCall: (call: TelephonyCall | null) => void;
   setIncomingCall: (call: TelephonyCall | null) => void;
@@ -118,7 +113,7 @@ interface TelephonyState {
   rejectIncomingCall: () => Promise<void>;
 }
 
-function normalizePhoneToE164(raw: string): string | null {
+export function normalizePhoneToE164(raw: string): string | null {
   const cleaned = String(raw || '').trim();
   if (!cleaned || /[a-zA-Z]/.test(cleaned)) return null;
   const digits = cleaned.replace(/\D/g, '');
@@ -131,6 +126,8 @@ function normalizePhoneToE164(raw: string): string | null {
   if (cleaned.startsWith('+') && digits.length >= 10 && digits.length <= 15) return `+${digits}`;
   return null;
 }
+
+let dialMutex = false;
 
 export const useTelephonyStore = create<TelephonyState>((set, get) => ({
   providerMode: 'vobiz',
@@ -146,8 +143,6 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
   assignedMobileNumber: null,
   canEditCallerId: true,
   dialMode: 'live',
-  callingMode: 'vobiz',
-  allowDeviceSimCalling: true,
   numbers: [],
   muted: false,
   onHold: false,
@@ -164,8 +159,6 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
     assignedMobileNumber,
     canEditCallerId,
     dialMode,
-    callingMode,
-    allowDeviceSimCalling,
     walletBalanceInr,
     lowWalletWarningInr,
   }) =>
@@ -192,29 +185,12 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
         assignedMobileNumber: assignedMobileNumber ?? null,
         canEditCallerId: canEditCallerId ?? true,
         dialMode: dialMode === 'test' ? 'test' : 'live',
-        callingMode: callingMode === 'device_sim' ? 'device_sim' : 'vobiz',
-        allowDeviceSimCalling: allowDeviceSimCalling !== false,
         callerId: stillValid ? s.callerId : assignedMobileNumber || savedSelection || numbers[0]?.number || '',
         walletBalanceInr: walletBalanceInr ?? s.walletBalanceInr,
         lowWalletWarningInr: lowWalletWarningInr ?? s.lowWalletWarningInr,
       };
     }),
   setCallerId: (callerId) => set({ callerId }),
-  setCallingMode: async (mode) => {
-    const res = await apiFetch<{ callingMode: 'vobiz' | 'device_sim' }>('/telephony/my-calling-mode', {
-      method: 'PATCH',
-      body: JSON.stringify({ callingMode: mode }),
-    });
-    set({ callingMode: res.callingMode });
-    useUIStore.getState().addToast({
-      title: res.callingMode === 'device_sim' ? 'Device SIM Calling Active' : 'VoBiz WebRTC Active',
-      description:
-        res.callingMode === 'device_sim'
-          ? 'Calls will open your phone/PC native SIM dialer (₹0 VoBiz credits).'
-          : 'Calls will route through VoBiz WebRTC & auto-recording.',
-      variant: 'success',
-    });
-  },
   setActiveCall: (activeCall) => set({ activeCall }),
   setIncomingCall: (incomingCall) => set({ incomingCall }),
   setWrapUpCall: (wrapUpCall) => set({ wrapUpCall }),
@@ -229,37 +205,9 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
   setCallStatusOverride: (callStatusOverride) => set({ callStatusOverride }),
 
   dialOutbound: async ({ to, accountId, contactType = 'primary', dncOverrideReason }) => {
-    const { callerId, assignedMobileNumber, sipStatus, sipError, dialInFlight, activeCall, callingMode } = get();
-    if (dialInFlight || activeCall) {
+    const { callerId, assignedMobileNumber, sipStatus, sipError, dialInFlight, activeCall } = get();
+    if (dialMutex || dialInFlight || activeCall) {
       return;
-    }
-
-    if (callingMode === 'device_sim') {
-      set({ dialInFlight: true });
-      try {
-        const res = await apiFetch<{ call: TelephonyCall; telUri: string }>('/telephony/calls/device-sim-log', {
-          method: 'POST',
-          body: JSON.stringify({
-            ...(accountId ? { accountId, contactType } : { to }),
-          }),
-        });
-        if (typeof window !== 'undefined' && res.telUri) {
-          window.location.href = res.telUri;
-        }
-        set({
-          wrapUpCall: res.call,
-          softphoneOpen: true,
-          callStatusOverride: 'Wrap-up',
-        });
-        return;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to start Device SIM call';
-        useUIStore.getState().addToast({ title: 'Device SIM Call Blocked', description: msg, variant: 'error' });
-        set({ softphoneOpen: true });
-        throw err;
-      } finally {
-        set({ dialInFlight: false });
-      }
     }
 
     const isMaskedDisplay =
@@ -267,6 +215,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
 
     // Server-mediated click-to-call when dialing an account with masked phone or without local WebRTC
     if (accountId && (isMaskedDisplay || !isWebRtcReady())) {
+      dialMutex = true;
       set({ dialInFlight: true });
       try {
         const res = await apiFetch<{ call: TelephonyCall }>('/telephony/calls/dial-account', {
@@ -274,6 +223,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
           body: JSON.stringify({
             accountId,
             contactType,
+            explicitUserAction: true,
             ...(dncOverrideReason ? { dncOverrideReason } : {}),
           }),
         });
@@ -291,6 +241,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
         set({ softphoneOpen: true });
         throw err;
       } finally {
+        dialMutex = false;
         set({ dialInFlight: false });
       }
     }
@@ -326,6 +277,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
       throw new Error(msg);
     }
 
+    dialMutex = true;
     set({ dialInFlight: true });
     const callRef = `webrtc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -337,6 +289,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
           from: normFrom,
           to: normTo,
           accountId,
+          explicitUserAction: true,
           ...(dncOverrideReason ? { dncOverrideReason } : {}),
         }),
       });
@@ -385,6 +338,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
       set({ softphoneOpen: true });
       throw err;
     } finally {
+      dialMutex = false;
       set({ dialInFlight: false });
     }
   },

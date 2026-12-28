@@ -207,25 +207,34 @@ export function isWebRtcReady(): boolean {
   }
 }
 
+let callStartInFlight = false;
+
 export function placeWebRtcCall(params: {
   to: string;
   callerId: string;
   callRef: string;
   accountId?: string;
 }): { started: boolean; vobizCallUuid?: string } {
-  if (!vobizClient || !vobizClient.isRegistered()) {
+  if (!vobizClient || !vobizClient.isRegistered() || callStartInFlight) {
     return { started: false };
   }
-  const extraHeaders: Record<string, string> = {
-    'X-VH-CallerId': params.callerId,
-    'X-VH-CallRef': params.callRef,
-  };
-  if (params.accountId) {
-    extraHeaders['X-VH-AccountId'] = params.accountId;
+  callStartInFlight = true;
+  try {
+    const extraHeaders: Record<string, string> = {
+      'X-VH-CallerId': params.callerId,
+      'X-VH-CallRef': params.callRef,
+    };
+    if (params.accountId) {
+      extraHeaders['X-VH-AccountId'] = params.accountId;
+    }
+    const started = vobizClient.call(params.to, extraHeaders);
+    const vobizCallUuid = started ? vobizClient.getCallUUID?.() || undefined : undefined;
+    return { started, vobizCallUuid };
+  } finally {
+    setTimeout(() => {
+      callStartInFlight = false;
+    }, 500);
   }
-  const started = vobizClient.call(params.to, extraHeaders);
-  const vobizCallUuid = started ? vobizClient.getCallUUID?.() || undefined : undefined;
-  return { started, vobizCallUuid };
 }
 
 export function answerWebRtcCall(callUuid?: string): boolean {
