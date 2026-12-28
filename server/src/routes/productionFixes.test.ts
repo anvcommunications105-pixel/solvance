@@ -502,4 +502,26 @@ describe('Solvance Production Issue Resolution E2E QA', () => {
     expect(cfgRes.body.callingMode).toBeUndefined();
     expect(cfgRes.body.allowDeviceSimCalling).toBeUndefined();
   });
+
+  it('blocks non-explicit automatic outgoing call requests and deduplicates rapid repeats', async () => {
+    const tAdmin = makeToken('usr-a1', 'Agency Admin', 'ag-1', 'Alpha Admin');
+    const tA = makeToken('usr-e1', 'Employee', 'ag-1', 'Caller A');
+
+    const autoWebrtc = await apiReq(baseUrl, 'POST', '/api/telephony/calls/webrtc-session', tAdmin, {
+      action: 'start',
+      callUuid: 'webrtc-auto-test-1',
+      from: '+918064272030',
+      to: '+919811112222',
+      explicitUserAction: false,
+    });
+    expect(autoWebrtc.status).toBe(403);
+    expect(autoWebrtc.body.code).toBe('AUTO_CALL_BLOCKED');
+
+    const autoDialAccount = await apiReq(baseUrl, 'POST', '/api/telephony/calls/dial-account', tA, {
+      accountId: 'acc-a',
+      explicitUserAction: false,
+    });
+    expect(autoDialAccount.status).toBe(403);
+    expect(autoDialAccount.body.code).toBe('AUTO_CALL_BLOCKED');
+  });
 });

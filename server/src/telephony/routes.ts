@@ -291,6 +291,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     dncOverrideReason: z.string().optional(),
     hangupCause: z.string().optional(),
     statusReason: z.string().optional(),
+    explicitUserAction: z.boolean().optional(),
   });
 
   router.post('/calls/webrtc-session', authenticate, (req: AuthedRequest, res) => {
@@ -310,10 +311,19 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
       dncOverrideReason,
       hangupCause,
       statusReason,
+      explicitUserAction,
     } = parsed.data;
     const user = mockDb.users.find((u) => u.id === req.user?.sub);
 
     if (action === 'start') {
+      if (explicitUserAction === false) {
+        res.status(403).json({
+          error: 'Automatic outgoing calls are disabled. Calls must be initiated explicitly by the user.',
+          code: 'AUTO_CALL_BLOCKED',
+        });
+        return;
+      }
+
       const existing = telephonyStore.calls.find(
         (c) =>
           c.callUuid === callUuid ||
@@ -323,6 +333,27 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
       if (existing) {
         res.status(200).json({ call: existing });
         return;
+      }
+
+      // Guard against rapid duplicate outgoing call requests for the same user & destination
+      const requestedNormTo = normalizeToE164(to || '');
+      if (requestedNormTo && user?.id) {
+        const dupRecent = telephonyStore.calls.find(
+          (c) =>
+            c.direction === 'outbound' &&
+            c.userId === user.id &&
+            c.to === requestedNormTo &&
+            Date.now() - Date.parse(c.startedAt) < 5000 &&
+            (c.status === 'initiating' || c.status === 'dialing' || c.status === 'ringing' || c.status === 'in-progress'),
+        );
+        if (dupRecent) {
+          res.status(409).json({
+            error: 'Duplicate call request blocked. A call to this number was just initiated.',
+            code: 'DUPLICATE_CALL_BLOCKED',
+            call: dupRecent,
+          });
+          return;
+        }
       }
 
       const assignedRecord = mockDb.assignedNumbers.find(
@@ -582,12 +613,20 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     accountId: z.string().min(1),
     contactType: z.enum(['primary', 'alt']).default('primary'),
     dncOverrideReason: z.string().optional(),
+    explicitUserAction: z.boolean().optional(),
   });
 
   router.post('/calls/dial-account', authenticate, async (req: AuthedRequest, res) => {
     const parsed = dialAccountSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid account dial request' });
+      return;
+    }
+    if (parsed.data.explicitUserAction === false) {
+      res.status(403).json({
+        error: 'Automatic outgoing calls are disabled. Calls must be initiated explicitly by the user.',
+        code: 'AUTO_CALL_BLOCKED',
+      });
       return;
     }
     const user = mockDb.users.find((u) => u.id === req.user?.sub);

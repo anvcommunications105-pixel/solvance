@@ -113,7 +113,7 @@ interface TelephonyState {
   rejectIncomingCall: () => Promise<void>;
 }
 
-function normalizePhoneToE164(raw: string): string | null {
+export function normalizePhoneToE164(raw: string): string | null {
   const cleaned = String(raw || '').trim();
   if (!cleaned || /[a-zA-Z]/.test(cleaned)) return null;
   const digits = cleaned.replace(/\D/g, '');
@@ -126,6 +126,8 @@ function normalizePhoneToE164(raw: string): string | null {
   if (cleaned.startsWith('+') && digits.length >= 10 && digits.length <= 15) return `+${digits}`;
   return null;
 }
+
+let dialMutex = false;
 
 export const useTelephonyStore = create<TelephonyState>((set, get) => ({
   providerMode: 'vobiz',
@@ -204,7 +206,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
 
   dialOutbound: async ({ to, accountId, contactType = 'primary', dncOverrideReason }) => {
     const { callerId, assignedMobileNumber, sipStatus, sipError, dialInFlight, activeCall } = get();
-    if (dialInFlight || activeCall) {
+    if (dialMutex || dialInFlight || activeCall) {
       return;
     }
 
@@ -213,6 +215,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
 
     // Server-mediated click-to-call when dialing an account with masked phone or without local WebRTC
     if (accountId && (isMaskedDisplay || !isWebRtcReady())) {
+      dialMutex = true;
       set({ dialInFlight: true });
       try {
         const res = await apiFetch<{ call: TelephonyCall }>('/telephony/calls/dial-account', {
@@ -220,6 +223,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
           body: JSON.stringify({
             accountId,
             contactType,
+            explicitUserAction: true,
             ...(dncOverrideReason ? { dncOverrideReason } : {}),
           }),
         });
@@ -237,6 +241,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
         set({ softphoneOpen: true });
         throw err;
       } finally {
+        dialMutex = false;
         set({ dialInFlight: false });
       }
     }
@@ -272,6 +277,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
       throw new Error(msg);
     }
 
+    dialMutex = true;
     set({ dialInFlight: true });
     const callRef = `webrtc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -283,6 +289,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
           from: normFrom,
           to: normTo,
           accountId,
+          explicitUserAction: true,
           ...(dncOverrideReason ? { dncOverrideReason } : {}),
         }),
       });
@@ -331,6 +338,7 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
       set({ softphoneOpen: true });
       throw err;
     } finally {
+      dialMutex = false;
       set({ dialInFlight: false });
     }
   },

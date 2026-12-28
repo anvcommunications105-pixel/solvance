@@ -29,7 +29,12 @@ import {
   stopLocalMediaStream,
   stopSipRegistration,
 } from '@/services/sipClient';
-import { TelephonyCall, useTelephonyStore, VobizNumberOption } from '@/store/useTelephonyStore';
+import {
+  normalizePhoneToE164,
+  TelephonyCall,
+  useTelephonyStore,
+  VobizNumberOption,
+} from '@/store/useTelephonyStore';
 import { useAppMode } from '@/hooks/useAppMode';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -117,6 +122,8 @@ export function SoftphoneWidget() {
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastEndpointRef = useRef<{ username: string; password: string } | null>(null);
+  const registerRef = useRef<((username: string, password: string) => void) | null>(null);
+  const dialLockRef = useRef(false);
   const [reconnecting, setReconnecting] = useState(false);
 
   const refreshAudioDevices = useCallback(async () => {
@@ -221,32 +228,32 @@ export function SoftphoneWidget() {
           lowWalletWarningInr: cfg.compliance?.lowWalletWarningInr,
         });
 
-        if (cfg.endpoint?.username && cfg.endpoint?.password) {
-          lastEndpointRef.current = {
-            username: cfg.endpoint.username,
-            password: cfg.endpoint.password,
-          };
-          retryCountRef.current = 0;
+        const registerEndpoint = (username: string, password: string) => {
           startSipRegistration({
-            username: cfg.endpoint.username,
-            password: cfg.endpoint.password,
+            username,
+            password,
             onState: (st, err) => {
+              if (!mounted) return;
               setSipStatus(st, err || null);
               if (st === 'registered') {
                 retryCountRef.current = 0;
                 setReconnecting(false);
-              } else if (st === 'error' && retryCountRef.current < 3 && lastEndpointRef.current && !err?.toLowerCase().includes('denied')) {
+              } else if (
+                st === 'error' &&
+                retryCountRef.current < 3 &&
+                lastEndpointRef.current &&
+                !err?.toLowerCase().includes('denied')
+              ) {
                 retryCountRef.current += 1;
                 setReconnecting(true);
                 if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
                 const delayMs = retryCountRef.current * 3000;
                 retryTimerRef.current = setTimeout(() => {
                   if (mounted && lastEndpointRef.current) {
-                    startSipRegistration({
-                      username: lastEndpointRef.current.username,
-                      password: lastEndpointRef.current.password,
-                      onState: (nextSt, nextErr) => setSipStatus(nextSt, nextErr || null),
-                    });
+                    registerEndpoint(
+                      lastEndpointRef.current.username,
+                      lastEndpointRef.current.password,
+                    );
                   }
                 }, delayMs);
               } else if (st === 'error') {
@@ -257,12 +264,13 @@ export function SoftphoneWidget() {
                   method: 'POST',
                   body: JSON.stringify({
                     registered: st === 'registered',
-                    username: cfg.endpoint?.username,
+                    username,
                   }),
                 }).catch(() => undefined);
               }
             },
             onIncomingCall: (inc) => {
+              if (!mounted) return;
               setIncomingCall({
                 id: `inc-${Date.now()}`,
                 callUuid: inc.callUuid,
@@ -296,17 +304,23 @@ export function SoftphoneWidget() {
               syncWebRtcState('failed', reason);
             },
           });
+        };
+
+        registerRef.current = registerEndpoint;
+
+        if (cfg.endpoint?.username && cfg.endpoint?.password) {
+          lastEndpointRef.current = {
+            username: cfg.endpoint.username,
+            password: cfg.endpoint.password,
+          };
+          retryCountRef.current = 0;
+          registerEndpoint(cfg.endpoint.username, cfg.endpoint.password);
         } else {
           setSipStatus('unregistered', 'No VOBIZ SIP endpoint assigned');
         }
 
-        // Recover active call across tab refresh
-        const live = await apiFetch<{ calls: TelephonyCall[] }>('/telephony/calls?status=in-progress');
-        if (mounted && live.calls.length > 0) {
-          setActiveCall(live.calls[0]);
-          setSoftphoneOpen(true);
-          setCallStatusOverride('On Call');
-        }
+        // Do NOT automatically resume previous outgoing calls on login/refresh.
+        // WebRTC initialization establishes connectivity only; calls must start via explicit user action.
       } catch {
         setSipStatus('error', 'Failed to load softphone configuration');
       }
@@ -332,10 +346,15 @@ export function SoftphoneWidget() {
     mediaDevices?.addEventListener?.('devicechange', handleDeviceChange);
     return () => {
       mounted = false;
+      registerRef.current = null;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange);
       stopSipRegistration();
     };
-  }, [isSessionActive, userId, refreshAudioDevices, setConfig, setSipStatus, setActiveCall, setSoftphoneOpen, setCallStatusOverride, setMicPermission]);
+  }, [isSessionActive, userId, refreshAudioDevices, setConfig, setSipStatus, setActiveCall, setIncomingCall, setWrapUpCall, setCallStatusOverride, setMicPermission]);
 
   useEffect(() => {
     void applyAudioOutputDevice(remoteAudioRef.current, selectedSpeaker || undefined);
@@ -462,7 +481,16 @@ export function SoftphoneWidget() {
     };
   }, [activeCall, muted, selectedMic]);
 
+  const isDialNumberValid = Boolean(normalizePhoneToE164(dialInput));
+
   const handleDial = async (overrideReason?: string) => {
+    if (dialLockRef.current || dialInFlight || activeCall) return;
+    const normalized = normalizePhoneToE164(dialInput);
+    if (!normalized) {
+      setDialError('Enter a valid 10-digit Indian mobile/landline, 0-prefix, or +91 E.164 number.');
+      return;
+    }
+    dialLockRef.current = true;
     setDialError(null);
     if (!overrideReason) setDncPrompt(null);
     try {
@@ -474,7 +502,7 @@ export function SoftphoneWidget() {
       }
       await acquireSelectedMicStream(selectedMic || undefined);
       await dialOutbound({
-        to: dialInput,
+        to: normalized,
         ...(overrideReason ? { dncOverrideReason: overrideReason } : {}),
       });
       setDncPrompt(null);
@@ -485,6 +513,8 @@ export function SoftphoneWidget() {
       if (err instanceof ApiError && err.code === 'DNC_WARNING') {
         setDncPrompt({ canOverride: Boolean(err.canOverride) });
       }
+    } finally {
+      dialLockRef.current = false;
     }
   };
 
@@ -798,11 +828,18 @@ export function SoftphoneWidget() {
                       if (!lastEndpointRef.current) return;
                       retryCountRef.current = 0;
                       setReconnecting(false);
-                      startSipRegistration({
-                        username: lastEndpointRef.current.username,
-                        password: lastEndpointRef.current.password,
-                        onState: (st, err) => setSipStatus(st, err || null),
-                      });
+                      if (registerRef.current) {
+                        registerRef.current(
+                          lastEndpointRef.current.username,
+                          lastEndpointRef.current.password,
+                        );
+                      } else {
+                        startSipRegistration({
+                          username: lastEndpointRef.current.username,
+                          password: lastEndpointRef.current.password,
+                          onState: (st, err) => setSipStatus(st, err || null),
+                        });
+                      }
                     }}
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-navy-800 px-2 text-[10px] font-semibold text-white transition-colors hover:bg-white/10"
                   >
@@ -1077,11 +1114,23 @@ export function SoftphoneWidget() {
                                 endpoint: { username: string; password: string } | null;
                               }>('/telephony/softphone-config?reprovision=1');
                               if (cfg.endpoint) {
-                                startSipRegistration({
+                                lastEndpointRef.current = {
                                   username: cfg.endpoint.username,
                                   password: cfg.endpoint.password,
-                                  onState: (st, err) => setSipStatus(st, err || null),
-                                });
+                                };
+                                retryCountRef.current = 0;
+                                if (registerRef.current) {
+                                  registerRef.current(
+                                    cfg.endpoint.username,
+                                    cfg.endpoint.password,
+                                  );
+                                } else {
+                                  startSipRegistration({
+                                    username: cfg.endpoint.username,
+                                    password: cfg.endpoint.password,
+                                    onState: (st, err) => setSipStatus(st, err || null),
+                                  });
+                                }
                               } else {
                                 setSipStatus('unregistered', 'No VOBIZ SIP endpoint assigned');
                               }
@@ -1285,7 +1334,7 @@ export function SoftphoneWidget() {
                     disabled={
                       dialInFlight ||
                       sipStatus !== 'registered' ||
-                      dialInput.replace(/\D/g, '').length < 3 ||
+                      !isDialNumberValid ||
                       !(canEditCallerId ? callerId : assignedMobileNumber || callerId)
                     }
                   >
