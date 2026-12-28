@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Delete,
   Grid3X3,
   Lock,
   Mic,
@@ -11,6 +12,7 @@ import {
   PhoneIncoming,
   PhoneOff,
   Play,
+  RotateCcw,
   Signal,
   Volume2,
   X,
@@ -74,8 +76,6 @@ export function SoftphoneWidget() {
     assignedMobileNumber,
     canEditCallerId,
     dialMode,
-    callingMode,
-    allowDeviceSimCalling,
     numbers,
     muted,
     onHold,
@@ -83,7 +83,6 @@ export function SoftphoneWidget() {
     setSipStatus,
     setMicPermission,
     setConfig,
-    setCallingMode,
     setCallerId,
     setActiveCall,
     setIncomingCall,
@@ -208,8 +207,6 @@ export function SoftphoneWidget() {
           assignedMobileNumber?: string | null;
           canEditCallerId?: boolean;
           dialMode?: 'live' | 'test';
-          callingMode?: 'vobiz' | 'device_sim';
-          allowDeviceSimCalling?: boolean;
           walletBalanceInr: number;
           compliance: { lowWalletWarningInr: number; dialMode?: 'live' | 'test' };
         }>('/telephony/softphone-config');
@@ -220,8 +217,6 @@ export function SoftphoneWidget() {
           assignedMobileNumber: cfg.assignedMobileNumber,
           canEditCallerId: cfg.canEditCallerId,
           dialMode: cfg.dialMode || cfg.compliance?.dialMode || 'live',
-          callingMode: cfg.callingMode,
-          allowDeviceSimCalling: cfg.allowDeviceSimCalling,
           walletBalanceInr: cfg.walletBalanceInr,
           lowWalletWarningInr: cfg.compliance?.lowWalletWarningInr,
         });
@@ -768,29 +763,68 @@ export function SoftphoneWidget() {
           }
           className={
             isMobileApp
-              ? 'fixed inset-0 z-50 flex flex-col rounded-none border-0 bg-bg-surface text-text overflow-y-auto'
-              : 'fixed bottom-4 right-4 z-40 w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden border-border bg-bg-surface text-text shadow-elevated'
+              ? 'fixed inset-0 z-50 flex flex-col rounded-none border-0 bg-bg-surface text-text overflow-hidden'
+              : 'fixed bottom-4 right-4 z-40 flex max-h-[calc(100dvh-2rem)] w-[368px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-bg-surface text-text shadow-elevated'
           }
         >
           {/* Dark Obsidian Header */}
-          <div className="flex items-center justify-between bg-navy-900 px-4 py-3 text-white">
-            <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy-800 text-brand">
-                <Phone className="h-4 w-4" />
-              </span>
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-bold leading-none text-white">Solvance Softphone</p>
-                {dialMode === 'test' && (
-                  <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 border border-amber-400/40">
-                    Test mode
-                  </span>
+          <div className="shrink-0 bg-navy-900 px-4 py-3.5 text-white">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-800 text-brand ring-1 ring-white/10">
+                  <Phone className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-[13px] font-bold leading-tight text-white">
+                      Solvance Softphone
+                    </p>
+                    {dialMode === 'test' && (
+                      <span className="shrink-0 rounded border border-amber-400/40 bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-300">
+                        Test
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[10px] font-medium text-slate-400">VoBiz WebRTC</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {(sipStatus === 'error' || sipStatus === 'unregistered') && lastEndpointRef.current && (
+                  <button
+                    type="button"
+                    aria-label="Reconnect softphone"
+                    title="Reconnect VoBiz WebRTC"
+                    onClick={() => {
+                      if (!lastEndpointRef.current) return;
+                      retryCountRef.current = 0;
+                      setReconnecting(false);
+                      startSipRegistration({
+                        username: lastEndpointRef.current.username,
+                        password: lastEndpointRef.current.password,
+                        onState: (st, err) => setSipStatus(st, err || null),
+                      });
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-navy-800 px-2 text-[10px] font-semibold text-white transition-colors hover:bg-white/10"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Retry
+                  </button>
                 )}
+                <button
+                  type="button"
+                  aria-label="Minimize softphone"
+                  onClick={() => setSoftphoneOpen(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-navy-800 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className="mt-2.5 flex items-center justify-between gap-2">
               <span
                 title={sipError || sipStatus}
-                className={`inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-navy-800 px-2.5 py-0.5 text-[11px] font-medium ${
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-navy-800/90 px-2.5 py-1 text-[11px] font-medium ${
                   sipStatus === 'registered'
                     ? 'text-emerald-400'
                     : sipStatus === 'error'
@@ -801,7 +835,7 @@ export function SoftphoneWidget() {
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     sipStatus === 'registered'
                       ? 'bg-emerald-400'
                       : sipStatus === 'error'
@@ -811,458 +845,454 @@ export function SoftphoneWidget() {
                           : 'bg-amber-400'
                   }`}
                 />
-                {activeCall
-                  ? onHold
-                    ? 'On Hold'
-                    : activeCall.status === 'ringing' || activeCall.status === 'initiating'
-                      ? activeCall.status === 'initiating'
-                        ? 'Dialing'
-                        : 'Ringing'
-                      : 'Call Connected'
-                  : providerMode === 'unconfigured'
-                    ? 'Not Configured'
-                    : micPermission === 'denied'
-                      ? 'Microphone Permission Required'
-                      : reconnecting
-                        ? 'Reconnecting'
-                        : sipStatus === 'registered'
-                          ? 'Ready to Call'
-                          : sipStatus === 'error'
-                            ? sipError?.toLowerCase().includes('login') || sipError?.toLowerCase().includes('auth')
-                              ? 'Authentication Failed'
-                              : 'Call Failed'
-                            : sipStatus === 'unregistered'
-                              ? 'Disconnected'
-                              : 'Connecting'}
+                <span className="truncate">
+                  {activeCall
+                    ? onHold
+                      ? 'On Hold'
+                      : activeCall.status === 'ringing' || activeCall.status === 'initiating'
+                        ? activeCall.status === 'initiating'
+                          ? 'Dialing...'
+                          : 'Ringing...'
+                        : 'Call Connected'
+                    : providerMode === 'unconfigured'
+                      ? 'Not Configured'
+                      : micPermission === 'denied'
+                        ? 'Mic Permission Required'
+                        : reconnecting
+                          ? 'Reconnecting...'
+                          : sipStatus === 'registered'
+                            ? 'Ready to Call'
+                            : sipStatus === 'error'
+                              ? sipError?.toLowerCase().includes('login') || sipError?.toLowerCase().includes('auth')
+                                ? 'Authentication Failed'
+                                : 'Connection Failed'
+                              : sipStatus === 'unregistered'
+                                ? 'Disconnected'
+                                : 'Connecting...'}
+                </span>
               </span>
-              {(sipStatus === 'error' || sipStatus === 'unregistered') && lastEndpointRef.current && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!lastEndpointRef.current) return;
-                    retryCountRef.current = 0;
-                    setReconnecting(false);
-                    startSipRegistration({
-                      username: lastEndpointRef.current.username,
-                      password: lastEndpointRef.current.password,
-                      onState: (st, err) => setSipStatus(st, err || null),
-                    });
-                  }}
-                  className="rounded border border-white/15 bg-navy-800 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-white/10"
-                >
-                  Retry
-                </button>
+              {activeCall && (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-emerald-400">
+                  <Signal className="h-3 w-3" /> HD Audio
+                </span>
               )}
-              <button
-                type="button"
-                aria-label="Minimize softphone"
-                onClick={() => setSoftphoneOpen(false)}
-                className="rounded-lg border border-white/10 bg-navy-800 p-1.5 text-slate-300 hover:text-white"
-              >
-                <Minimize2 className="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
 
-          <div className="space-y-3 p-4 text-xs">
+          <div
+            className={
+              isMobileApp
+                ? 'flex flex-1 flex-col overflow-y-auto p-4 text-xs'
+                : 'flex flex-1 flex-col overflow-y-auto p-4 text-xs'
+            }
+          >
             {activeCall ? (
               /* Active Call Controls */
-              <div className="space-y-3">
-                <div className="flex items-center justify-between rounded-xl border border-border bg-bg p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-text">
+              <div className="flex flex-1 flex-col justify-between gap-4">
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-border bg-bg p-4 text-center">
+                    <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-full bg-primary-soft text-base font-bold text-primary">
+                      {(activeCall.customerName && !activeCall.customerName.includes('TEST')
+                        ? activeCall.customerName
+                        : activeCall.maskedTo
+                      )
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </div>
+                    <p className="truncate text-base font-bold text-text">
                       {activeCall.customerName && !activeCall.customerName.includes('TEST')
                         ? activeCall.customerName
                         : activeCall.maskedTo}
                     </p>
-                    <p className="truncate text-[11px] text-text-muted">
+                    <p className="mt-0.5 truncate text-[11px] text-text-muted">
                       {activeCall.accountNumber && !activeCall.accountNumber.includes('TEST')
                         ? activeCall.accountNumber
                         : activeCall.callUuid.slice(0, 12)}{' '}
-                      • {activeCall.status}
+                      • <span className="capitalize">{activeCall.status.replace(/[-_]/g, ' ')}</span>
                     </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-mono text-sm font-bold text-primary">
+                    <p className="mt-3 font-mono text-2xl font-bold tabular-nums tracking-tight text-primary">
                       {formatTimer(elapsedSec)}
                     </p>
-                    <span className="inline-flex items-center gap-1 text-[10px] text-text-muted">
-                      <Signal className="h-3 w-3 text-success" /> HD Audio
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 px-1">
-                  <Mic className="h-3 w-3 text-text-muted" />
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-bg-muted">
-                    <div className="h-full bg-emerald-500 transition-all duration-75" style={{ width: `${micLevelPct}%` }} />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-4 gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setMuted(!muted)}
-                    aria-label="Toggle mute"
-                    className={
-                      muted
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
-                    }
-                  >
-                    {muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleToggleHold()}
-                    aria-label="Toggle hold"
-                    className={
-                      onHold
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
-                    }
-                  >
-                    {onHold ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDtmfOpen((v) => !v)}
-                    aria-label="DTMF keypad"
-                    className={
-                      dtmfOpen
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
-                    }
-                  >
-                    <Grid3X3 className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTransferOpen((v) => !v)}
-                    aria-label="Transfer call"
-                    className={
-                      transferOpen
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
-                    }
-                  >
-                    <PhoneForwarded className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-
-                {dtmfOpen && (
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-bg p-2">
-                    {DIAL_KEYS.map(({ digit, sub }) => (
-                      <button
-                        key={digit}
-                        type="button"
-                        onClick={() => void handleSendDtmf(digit)}
-                        className="flex h-10 flex-col items-center justify-center rounded-lg border border-border bg-bg-surface font-semibold text-text hover:bg-bg-muted"
-                      >
-                        <span className="text-xs leading-none">{digit}</span>
-                        {sub && <span className="mt-0.5 text-[9px] font-medium text-text-placeholder">{sub}</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {transferOpen && (
-                  <div className="space-y-2 rounded-xl border border-border bg-bg p-2.5">
-                    <input
-                      type="text"
-                      placeholder="Target SIP / phone..."
-                      value={transferTarget}
-                      onChange={(e) => setTransferTarget(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-bg-surface px-2.5 py-1.5 text-xs text-text"
-                    />
-                    <div className="flex gap-1.5">
-                      <select
-                        value={transferMode}
-                        onChange={(e) => setTransferMode(e.target.value as 'blind' | 'attended')}
-                        className="rounded-lg border border-border bg-bg-surface px-2 py-1 text-xs text-text"
-                      >
-                        <option value="blind">Blind</option>
-                        <option value="attended">Attended</option>
-                      </select>
-                      <Button size="sm" className="flex-1" onClick={() => void handleTransfer()}>
-                        Transfer
-                      </Button>
+                    <div className="mt-3 flex items-center gap-2 px-2">
+                      <Mic className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-bg-muted">
+                        <div
+                          className="h-full bg-emerald-500 transition-all duration-75"
+                          style={{ width: `${micLevelPct}%` }}
+                        />
+                      </div>
                     </div>
                   </div>
-                )}
 
-                {activeCall.accountId && (
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      placeholder="Quick in-call note..."
-                      value={quickNote}
-                      onChange={(e) => setQuickNote(e.target.value)}
-                      className="flex-1 rounded-lg border border-border bg-bg-muted px-2.5 py-1.5 text-xs text-text placeholder:text-text-placeholder"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleQuickNote()}
+                  <div className="grid grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMuted(!muted)}
+                      aria-label="Toggle mute"
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-[10px] font-semibold transition-colors ${
+                        muted
+                          ? 'border-primary bg-primary-soft text-primary'
+                          : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
+                      }`}
                     >
-                      Save
-                    </Button>
+                      {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                      <span>{muted ? 'Unmute' : 'Mute'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleHold()}
+                      aria-label="Toggle hold"
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-[10px] font-semibold transition-colors ${
+                        onHold
+                          ? 'border-primary bg-primary-soft text-primary'
+                          : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
+                      }`}
+                    >
+                      {onHold ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                      <span>{onHold ? 'Resume' : 'Hold'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDtmfOpen((v) => !v)}
+                      aria-label="DTMF keypad"
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-[10px] font-semibold transition-colors ${
+                        dtmfOpen
+                          ? 'border-primary bg-primary-soft text-primary'
+                          : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
+                      }`}
+                    >
+                      <Grid3X3 className="h-4 w-4" />
+                      <span>Keypad</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTransferOpen((v) => !v)}
+                      aria-label="Transfer call"
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-[10px] font-semibold transition-colors ${
+                        transferOpen
+                          ? 'border-primary bg-primary-soft text-primary'
+                          : 'border-border bg-bg-surface text-text hover:bg-bg-muted'
+                      }`}
+                    >
+                      <PhoneForwarded className="h-4 w-4" />
+                      <span>Transfer</span>
+                    </button>
                   </div>
-                )}
 
-                <Button variant="danger" className="w-full" onClick={() => void hangupActiveCall()}>
+                  {dtmfOpen && (
+                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-bg p-2.5">
+                      {DIAL_KEYS.map(({ digit, sub }) => (
+                        <button
+                          key={digit}
+                          type="button"
+                          onClick={() => void handleSendDtmf(digit)}
+                          className="flex h-11 flex-col items-center justify-center rounded-xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-colors hover:bg-bg-muted active:scale-[0.98]"
+                        >
+                          <span className="text-sm leading-none">{digit}</span>
+                          {sub && (
+                            <span className="mt-0.5 text-[9px] font-semibold tracking-wider text-text-placeholder">
+                              {sub}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {transferOpen && (
+                    <div className="space-y-2 rounded-xl border border-border bg-bg p-3">
+                      <input
+                        type="text"
+                        placeholder="Target SIP / phone..."
+                        value={transferTarget}
+                        onChange={(e) => setTransferTarget(e.target.value)}
+                        className="min-h-[38px] w-full rounded-lg border border-border bg-bg-surface px-3 text-xs text-text focus:border-primary focus:outline-none"
+                      />
+                      <div className="flex gap-2">
+                        <select
+                          value={transferMode}
+                          onChange={(e) => setTransferMode(e.target.value as 'blind' | 'attended')}
+                          className="min-h-[36px] rounded-lg border border-border bg-bg-surface px-2.5 text-xs text-text"
+                        >
+                          <option value="blind">Blind</option>
+                          <option value="attended">Attended</option>
+                        </select>
+                        <Button size="sm" className="flex-1" onClick={() => void handleTransfer()}>
+                          Transfer
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeCall.accountId && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Quick in-call note..."
+                        value={quickNote}
+                        onChange={(e) => setQuickNote(e.target.value)}
+                        className="min-h-[38px] flex-1 rounded-lg border border-border bg-bg-muted px-3 text-xs text-text placeholder:text-text-placeholder focus:border-primary focus:outline-none"
+                      />
+                      <Button variant="outline" size="sm" onClick={() => void handleQuickNote()}>
+                        Save
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                <Button
+                  variant="danger"
+                  className="min-h-[46px] w-full rounded-xl text-sm font-semibold"
+                  onClick={() => void hangupActiveCall()}
+                >
                   <PhoneOff className="h-4 w-4" />
                   Hang Up
                 </Button>
               </div>
             ) : (
               /* Manual Dial Pad */
-              <div className="space-y-2.5">
-                {allowDeviceSimCalling && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg p-1.5">
-                    <span className="text-[11px] font-medium text-text-muted">Call Route</span>
-                    <div className="inline-flex rounded-md border border-border bg-bg-surface p-0.5 text-[10px]">
-                      <button
-                        type="button"
-                        onClick={() => void setCallingMode('vobiz')}
-                        className={`rounded px-2 py-1 font-semibold transition-colors ${
-                          callingMode === 'vobiz'
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-text-secondary hover:text-text'
-                        }`}
+              <div className="flex flex-1 flex-col justify-between gap-3.5">
+                <div className="space-y-3.5">
+                  <div>
+                    <label className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-text-muted">
+                      <span>Caller ID</span>
+                      {!canEditCallerId && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary">
+                          <Lock className="h-3 w-3" /> Read-Only
+                        </span>
+                      )}
+                    </label>
+                    {sipStatus === 'error' && sipError && (
+                      <div
+                        role="alert"
+                        className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] text-danger-fg"
                       >
-                        VoBiz WebRTC
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void setCallingMode('device_sim')}
-                        className={`rounded px-2 py-1 font-semibold transition-colors ${
-                          callingMode === 'device_sim'
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-text-secondary hover:text-text'
-                        }`}
-                      >
-                        Device SIM (Save Credits)
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div>
-                  <label className="mb-1 flex items-center justify-between text-[11px] font-medium text-text-muted">
-                    <span>Caller ID</span>
-                    {!canEditCallerId && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary">
-                        <Lock className="h-3 w-3" /> Read-Only
-                      </span>
-                    )}
-                  </label>
-                  {sipStatus === 'error' && sipError && (
-                    <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-danger/30 bg-danger-soft px-2.5 py-2 text-[11px] text-danger-fg">
-                      <span className="flex-1 break-words">{sipError}</span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            setSipStatus('registering', null);
-                            const cfg = await apiFetch<{
-                              endpoint: { username: string; password: string } | null;
-                            }>('/telephony/softphone-config?reprovision=1');
-                            if (cfg.endpoint) {
-                              startSipRegistration({
-                                username: cfg.endpoint.username,
-                                password: cfg.endpoint.password,
-                                onState: (st, err) => setSipStatus(st, err || null),
-                              });
-                            } else {
-                              setSipStatus('unregistered', 'No VOBIZ SIP endpoint assigned');
+                        <span className="flex-1 break-words">{sipError}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              setSipStatus('registering', null);
+                              const cfg = await apiFetch<{
+                                endpoint: { username: string; password: string } | null;
+                              }>('/telephony/softphone-config?reprovision=1');
+                              if (cfg.endpoint) {
+                                startSipRegistration({
+                                  username: cfg.endpoint.username,
+                                  password: cfg.endpoint.password,
+                                  onState: (st, err) => setSipStatus(st, err || null),
+                                });
+                              } else {
+                                setSipStatus('unregistered', 'No VOBIZ SIP endpoint assigned');
+                              }
+                            } catch {
+                              setSipStatus('error', 'Retry failed — check server connectivity');
                             }
+                          }}
+                          className="shrink-0 rounded-md border border-danger/40 bg-white px-2.5 py-1 text-[10px] font-semibold text-danger-fg hover:bg-danger-soft"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
+                    {canEditCallerId ? (
+                      <select
+                        aria-label="Caller ID"
+                        value={callerId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCallerId(val);
+                          try {
+                            const uid = useAuthStore.getState().user?.id || 'default';
+                            localStorage.setItem(`solvance_last_caller_id_${uid}`, val);
                           } catch {
-                            setSipStatus('error', 'Retry failed — check server connectivity');
+                            // ignore storage error
                           }
                         }}
-                        className="shrink-0 rounded border border-danger/40 bg-white px-2 py-0.5 text-[10px] font-semibold text-danger-fg hover:bg-danger-soft"
+                        className="min-h-[40px] w-full rounded-xl border border-border bg-bg-muted px-3 text-xs font-medium text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                       >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-
-                  {canEditCallerId ? (
-                    <select
-                      aria-label="Caller ID"
-                      value={callerId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCallerId(val);
-                        try {
-                          const uid = useAuthStore.getState().user?.id || 'default';
-                          localStorage.setItem(`solvance_last_caller_id_${uid}`, val);
-                        } catch {
-                          // ignore storage error
-                        }
-                      }}
-                      className="min-h-[36px] w-full rounded-lg border border-border bg-bg-muted px-2.5 text-xs text-text"
-                    >
-                      <option value="">Select Caller ID...</option>
-                      {numbers.map((n) => (
-                        <option key={n.id} value={n.number}>
-                          {n.label || n.number}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <input
-                        type="text"
-                        readOnly
-                        disabled
-                        aria-label="Assigned Mobile Number (Read-Only)"
-                        title="To update or change your assigned mobile number, please contact your Super Admin."
-                        value={assignedMobileNumber || callerId || 'No mobile number assigned'}
-                        className="min-h-[36px] w-full cursor-not-allowed rounded-lg border border-border bg-bg-muted px-2.5 font-mono text-xs font-semibold text-text-secondary"
-                      />
-                      <p className="rounded-lg bg-primary-soft px-2.5 py-1.5 text-[10px] font-medium text-primary">
-                        To update or change your assigned mobile number, please contact your Super Admin.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="relative">
-                  <input
-                    type="tel"
-                    value={dialInput}
-                    onChange={(e) => setDialInput(e.target.value)}
-                    placeholder="Enter 10-digit or +91..."
-                    aria-label="Phone number to dial"
-                    className="min-h-[42px] w-full rounded-control border border-border bg-bg-muted px-3 pr-8 text-sm font-semibold text-text placeholder:text-text-placeholder"
-                  />
-                  {dialInput && (
-                    <button
-                      type="button"
-                      onClick={() => setDialInput('')}
-                      aria-label="Clear number"
-                      className="absolute right-2.5 top-3 text-text-muted hover:text-text"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-
-                {dialError && (
-                  <div role="alert" className="rounded-lg bg-danger-soft p-2 text-[11px] font-medium text-danger-fg space-y-2">
-                    <p>{dialError}</p>
-                    {dncPrompt?.canOverride && (
-                      <div className="space-y-1.5 border-t border-danger/20 pt-2">
+                        <option value="">Select Caller ID...</option>
+                        {numbers.map((n) => (
+                          <option key={n.id} value={n.number}>
+                            {n.label || n.number}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="space-y-1.5">
                         <input
                           type="text"
-                          value={dncOverrideReason}
-                          onChange={(e) => setDncOverrideReason(e.target.value)}
-                          placeholder="Enter Admin override reason (audit logged)..."
-                          className="w-full rounded border border-border bg-bg-surface px-2 py-1 text-[11px] text-text"
+                          readOnly
+                          disabled
+                          aria-label="Assigned Mobile Number (Read-Only)"
+                          title="To update or change your assigned mobile number, please contact your Super Admin."
+                          value={assignedMobileNumber || callerId || 'No mobile number assigned'}
+                          className="min-h-[40px] w-full cursor-not-allowed rounded-xl border border-border bg-bg-muted px-3 font-mono text-xs font-semibold text-text-secondary"
                         />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="w-full"
-                          disabled={dncOverrideReason.trim().length < 3}
-                          onClick={() => void handleDial(dncOverrideReason.trim())}
-                        >
-                          Override DND &amp; Dial
-                        </Button>
+                        <p className="rounded-lg bg-primary-soft px-2.5 py-1.5 text-[10px] font-medium text-primary">
+                          To update or change your assigned mobile number, please contact your Super Admin.
+                        </p>
                       </div>
                     )}
                   </div>
-                )}
 
-                <div className="grid grid-cols-3 gap-2">
-                  {DIAL_KEYS.map(({ digit, sub }) => (
-                    <button
-                      key={digit}
-                      type="button"
-                      onClick={() => setDialInput((prev) => `${prev}${digit}`)}
-                      className={
-                        isMobileApp
-                          ? 'flex min-h-[64px] flex-col items-center justify-center rounded-2xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-transform active:scale-95'
-                          : 'flex h-11 flex-col items-center justify-center rounded-xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-colors hover:bg-bg-muted'
-                      }
+                  <div className="relative">
+                    <input
+                      type="tel"
+                      value={dialInput}
+                      onChange={(e) => setDialInput(e.target.value)}
+                      placeholder="Enter 10-digit or +91..."
+                      aria-label="Phone number to dial"
+                      className="min-h-[50px] w-full rounded-xl border border-border bg-bg-muted px-3.5 pr-16 font-mono text-base font-semibold tabular-nums tracking-wide text-text placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-text-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    />
+                    {dialInput && (
+                      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setDialInput((prev) => prev.slice(0, -1))}
+                          aria-label="Backspace digit"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-surface hover:text-text"
+                        >
+                          <Delete className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDialInput('')}
+                          aria-label="Clear number"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-surface hover:text-text"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {dialError && (
+                    <div
+                      role="alert"
+                      className="space-y-2 rounded-xl bg-danger-soft p-2.5 text-[11px] font-medium text-danger-fg"
                     >
-                      <span className="text-sm leading-none">{digit}</span>
-                      {sub && <span className="mt-0.5 text-[9px] font-semibold tracking-wider text-text-placeholder">{sub}</span>}
-                    </button>
-                  ))}
-                </div>
+                      <p>{dialError}</p>
+                      {dncPrompt?.canOverride && (
+                        <div className="space-y-1.5 border-t border-danger/20 pt-2">
+                          <input
+                            type="text"
+                            value={dncOverrideReason}
+                            onChange={(e) => setDncOverrideReason(e.target.value)}
+                            placeholder="Enter Admin override reason (audit logged)..."
+                            className="w-full rounded-lg border border-border bg-bg-surface px-2.5 py-1.5 text-[11px] text-text"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="w-full"
+                            disabled={dncOverrideReason.trim().length < 3}
+                            onClick={() => void handleDial(dncOverrideReason.trim())}
+                          >
+                            Override DND &amp; Dial
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-                <div className="grid grid-cols-2 gap-1.5 text-[11px] text-text-muted">
-                  <div className="flex items-center gap-1 rounded border border-border bg-bg-muted px-2 py-1">
-                    <Mic className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
-                    <select
-                      aria-label="Microphone input device"
-                      value={selectedMic}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSelectedMic(val);
-                        localStorage.setItem(MIC_STORAGE_KEY, val);
-                        setVobizMicDevice(val || undefined);
-                        if (activeCall) {
-                          void acquireSelectedMicStream(val || undefined);
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {DIAL_KEYS.map(({ digit, sub }) => (
+                      <button
+                        key={digit}
+                        type="button"
+                        onClick={() => setDialInput((prev) => `${prev}${digit}`)}
+                        className={
+                          isMobileApp
+                            ? 'flex min-h-[60px] flex-col items-center justify-center rounded-2xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-all hover:border-primary/40 hover:bg-bg-muted active:scale-95'
+                            : 'flex h-12 flex-col items-center justify-center rounded-xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-all hover:border-primary/40 hover:bg-bg-muted active:scale-[0.97]'
                         }
-                      }}
-                      className="w-full truncate bg-transparent text-[11px] text-text focus:outline-none"
-                    >
-                      {inputDevices.length === 0 ? (
-                        <option value="">Default Microphone</option>
-                      ) : (
-                        inputDevices.map((d, i) => (
-                          <option key={d.deviceId || i} value={d.deviceId}>
-                            {d.label || `Microphone ${i + 1}`}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-1 rounded border border-border bg-bg-muted px-2 py-1">
-                    <Volume2 className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
-                    <select
-                      aria-label="Speaker output device"
-                      value={selectedSpeaker}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSelectedSpeaker(val);
-                        localStorage.setItem(SPEAKER_STORAGE_KEY, val);
-                        void applyAudioOutputDevice(remoteAudioRef.current, val || undefined);
-                      }}
-                      className="w-full truncate bg-transparent text-[11px] text-text focus:outline-none"
-                    >
-                      {outputDevices.length === 0 ? (
-                        <option value="">Default Speaker</option>
-                      ) : (
-                        outputDevices.map((d, i) => (
-                          <option key={d.deviceId || i} value={d.deviceId}>
-                            {d.label || `Speaker ${i + 1}`}
-                          </option>
-                        ))
-                      )}
-                    </select>
+                      >
+                        <span className="text-base font-bold leading-none">{digit}</span>
+                        {sub && (
+                          <span className="mt-1 text-[9px] font-semibold tracking-widest text-text-placeholder">
+                            {sub}
+                          </span>
+                        )}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                <Button
-                  className="w-full"
-                  onClick={() => void handleDial()}
-                  disabled={
-                    dialInFlight ||
-                    sipStatus !== 'registered' ||
-                    dialInput.replace(/\D/g, '').length < 3 ||
-                    !(canEditCallerId ? callerId : assignedMobileNumber || callerId)
-                  }
-                >
-                  <Phone className="h-4 w-4" />
-                  Call (+91)
-                </Button>
+                <div className="space-y-3 pt-1">
+                  <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-bg p-2.5 sm:grid-cols-2">
+                    <label className="flex min-w-0 flex-col gap-1">
+                      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                        <Mic className="h-3 w-3 shrink-0" /> Microphone
+                      </span>
+                      <select
+                        aria-label="Microphone input device"
+                        value={selectedMic}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedMic(val);
+                          localStorage.setItem(MIC_STORAGE_KEY, val);
+                          setVobizMicDevice(val || undefined);
+                          if (activeCall) {
+                            void acquireSelectedMicStream(val || undefined);
+                          }
+                        }}
+                        className="w-full truncate rounded-lg border border-border bg-bg-surface px-2 py-1.5 text-[11px] font-medium text-text focus:border-primary focus:outline-none"
+                      >
+                        {inputDevices.length === 0 ? (
+                          <option value="">Default Microphone</option>
+                        ) : (
+                          inputDevices.map((d, i) => (
+                            <option key={d.deviceId || i} value={d.deviceId}>
+                              {d.label || `Microphone ${i + 1}`}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1">
+                      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                        <Volume2 className="h-3 w-3 shrink-0" /> Speaker
+                      </span>
+                      <select
+                        aria-label="Speaker output device"
+                        value={selectedSpeaker}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedSpeaker(val);
+                          localStorage.setItem(SPEAKER_STORAGE_KEY, val);
+                          void applyAudioOutputDevice(remoteAudioRef.current, val || undefined);
+                        }}
+                        className="w-full truncate rounded-lg border border-border bg-bg-surface px-2 py-1.5 text-[11px] font-medium text-text focus:border-primary focus:outline-none"
+                      >
+                        {outputDevices.length === 0 ? (
+                          <option value="">Default Speaker</option>
+                        ) : (
+                          outputDevices.map((d, i) => (
+                            <option key={d.deviceId || i} value={d.deviceId}>
+                              {d.label || `Speaker ${i + 1}`}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </label>
+                  </div>
+
+                  <Button
+                    className="min-h-[46px] w-full rounded-xl text-sm font-semibold shadow-sm"
+                    onClick={() => void handleDial()}
+                    disabled={
+                      dialInFlight ||
+                      sipStatus !== 'registered' ||
+                      dialInput.replace(/\D/g, '').length < 3 ||
+                      !(canEditCallerId ? callerId : assignedMobileNumber || callerId)
+                    }
+                  >
+                    <Phone className="h-4 w-4" />
+                    {dialInFlight ? 'Connecting...' : 'Call (+91)'}
+                  </Button>
+                </div>
               </div>
             )}
           </div>
