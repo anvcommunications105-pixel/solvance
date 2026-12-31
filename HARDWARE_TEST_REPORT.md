@@ -10,8 +10,11 @@ Date: 31 December 2026. Device: Vasudha Marketing 4G USB IVR on COM5, Vi SIM.
 | Audio interface exposed over USB | FAIL | Only one interface, class 02/02/01 (serial). No USB audio class |
 | Serial messages, incoming number, FREE and BUSY | PASS (owner's test) | Captured by the owner in a terminal program before this work |
 | Read the port from this computer during development | BLOCKED | `Access is denied`: another program had COM5 open. PuTTY was running |
-| Solvance connects to the real device in Chrome or Edge | NOT TESTED | Needs PuTTY closed and the browser's device chooser |
-| Solvance shows and saves a real incoming call | NOT TESTED | Needs the step above and a call to the SIM |
+| Solvance connects to the real device | PASS | Owner's screenshot of the live site, 31 Dec 2026 9:17 pm: status Available, `FREE` received |
+| Solvance shows a real incoming call and caller number | PASS | Owner's screenshot of the live site: incoming call popup with the caller's number |
+| Call ends, wrap-up opens, one row in Call Logs | PENDING | Not yet confirmed by the owner |
+| Known customer shown for a real caller | PENDING | The test caller was not a customer |
+| Unplug and reconnect | PENDING | |
 | Answer, reject, hang up, dial | BLOCKED | No documented command |
 | Two-way audio, recording, AI conversation | BLOCKED | No audio interface |
 

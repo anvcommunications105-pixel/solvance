@@ -7,6 +7,7 @@ import { authenticate, AuthedRequest, requireActiveSubscription } from '../../mi
 import { resolveCanonicalRole } from '../../services/rbacPolicy.ts';
 import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
+import { ChatMessage, isSarvamConfigured, replySentences, SarvamError, speak, transcribe } from './sarvam.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
 
 const text = (max: number) => z.string().trim().max(max).default('');
@@ -15,7 +16,6 @@ const agentSchema = z.object({
   name: z.string().trim().min(2).max(80),
   language: z.enum(['mr-IN', 'hi-IN', 'en-IN']),
   voiceGender: z.enum(['female', 'male']),
-  voiceName: text(120),
   speechRate: z.number().min(0.5).max(2).default(1),
   objective: text(500),
   instructions: text(8000),
@@ -27,14 +27,25 @@ const agentSchema = z.object({
   followUpRules: text(2000),
   outcomes: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   maxDurationMin: z.number().int().min(1).max(30).default(5),
-  engine: z.enum(['local', 'cloud']).default('local'),
+});
+
+/** 30 seconds of 16 kHz mono WAV, as base64. */
+const MAX_AUDIO_BASE64 = 1_300_000;
+
+const talkSchema = z.object({
+  /** Left out to hear the greeting. */
+  audio: z.string().max(MAX_AUDIO_BASE64).optional(),
+  history: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
+    .max(200)
+    .default([]),
 });
 
 /**
- * Live calls need audio in both directions. No provider in Solvance offers that to an AI engine yet,
- * so agents can be prepared here but not published.
+ * Live calls need audio in both directions. The USB IVR does not provide it,
+ * so agents can be prepared and tested by voice in the browser, but not published.
  */
-const PUBLISH_BLOCKER = `AI agents cannot take live calls yet. ${USB_IVR_CAPABILITIES.aiVoiceAgent.reason}`;
+const PUBLISH_BLOCKER = `AI agents cannot take SIM calls by themselves yet. ${USB_IVR_CAPABILITIES.aiVoiceAgent.reason}`;
 
 export function createAiAgentsRouter(): Router {
   const router = Router();
@@ -69,6 +80,7 @@ export function createAiAgentsRouter(): Router {
         .filter((a) => !a.deletedAt && (user.role === 'Super Admin' || a.id === user.agencyId))
         .map((a) => ({ id: a.id, name: a.agencyName })),
       publishBlocker: PUBLISH_BLOCKER,
+      voiceReady: isSarvamConfigured(),
     });
   });
 
@@ -111,6 +123,64 @@ export function createAiAgentsRouter(): Router {
     audit(user, 'AI_AGENT_DELETED', aiAgentStore.agents[index]);
     aiAgentStore.agents.splice(index, 1);
     res.json({ ok: true });
+  });
+
+  /**
+   * One turn of a spoken conversation. Streams one JSON object per line:
+   * {type:'heard',text}, then {type:'reply',text,audio} per sentence, then {type:'done'}.
+   * Audio and transcripts are not stored.
+   */
+  router.post('/:id/talk', async (req, res) => {
+    const user = res.locals.user as User;
+    res.locals.skipSave = true;
+    const agent = aiAgentStore.agents.find((a) => a.id === req.params.id && canAccess(user, a));
+    if (!agent) return void res.status(404).json({ error: 'AI agent not found' });
+    const parsed = talkSchema.safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: 'The recording is too long or not valid' });
+    if (!isSarvamConfigured()) {
+      return void res.status(503).json({ error: 'Add SARVAM_API_KEY in Render to talk to the agent.', code: 'SARVAM_NOT_CONFIGURED' });
+    }
+
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Accel-Buffering', 'no');
+    const send = (event: object) => {
+      if (!abort.signal.aborted) res.write(`${JSON.stringify(event)}\n`);
+    };
+    const sendReply = async (text: string, audio: Promise<string>) =>
+      send({ type: 'reply', text, audio: await audio });
+
+    try {
+      if (!parsed.data.audio) {
+        await sendReply(agent.greeting, speak(agent.greeting, agent, abort.signal));
+      } else {
+        const heard = await transcribe(Buffer.from(parsed.data.audio, 'base64'), agent.language, abort.signal);
+        send({ type: 'heard', text: heard });
+        if (heard) {
+          const history: ChatMessage[] = [...parsed.data.history, { role: 'user', content: heard }];
+          // Speech for the next sentence is prepared while the previous one is still being sent.
+          let sending = Promise.resolve();
+          for await (const sentence of replySentences(agent, history, abort.signal)) {
+            const audio = speak(sentence, agent, abort.signal);
+            sending = sending.then(() => sendReply(sentence, audio));
+            // Handled by the await below; this only stops Node from reporting it early.
+            audio.catch(() => undefined);
+            sending.catch(() => undefined);
+          }
+          await sending;
+        }
+      }
+      send({ type: 'done' });
+    } catch (err) {
+      if (!abort.signal.aborted && !(err instanceof SarvamError)) console.error('[AI agent] talk failed:', err);
+      send({
+        type: 'error',
+        error: err instanceof SarvamError ? err.message : 'Sarvam could not be reached. Try again.',
+      });
+    }
+    res.end();
   });
 
   router.post('/:id/publish', (_req, res) => {

@@ -1,8 +1,9 @@
+// @vitest-environment node
 import express from 'express';
 import http from 'http';
 import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockDb } from '../../data/mockDb';
 import { JWT_SECRET } from '../../middleware/auth';
 import type { Role, User } from '../../types';
@@ -39,7 +40,11 @@ describe('AI voice agent configuration', () => {
     app.use('/ai', createAiAgentsRouter());
     server = app.listen(0);
   });
-  afterEach(() => new Promise<void>((done) => server.close(() => done())));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    return new Promise<void>((done) => server.close(() => done()));
+  });
 
   it('creates, edits and deletes drafts, and refuses to publish without live audio', async () => {
     const created = await api('admin1', 'POST', '', body);
@@ -58,5 +63,80 @@ describe('AI voice agent configuration', () => {
     expect((await api('admin2', 'GET')).body.agents).toHaveLength(0);
     expect((await api('admin2', 'PUT', `/${id}`, body)).status).toBe(404);
     expect((await api('admin2', 'DELETE', `/${id}`)).status).toBe(404);
+  });
+
+  /** Replaces only api.sarvam.ai. These tests never contact Sarvam or spend credit. */
+  const stubSarvam = (answer: (path: string, body: any) => Response) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const realFetch = globalThis.fetch;
+    const calls: { path: string; body: any }[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+    vi.stubEnv('SARVAM_API_KEY', 'test-key');
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (!String(url).startsWith('https://api.sarvam.ai')) return realFetch(url, init);
+      const path = String(url).slice('https://api.sarvam.ai'.length);
+      const body = init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(String(init.body));
+      calls.push({ path, body });
+      return answer(path, body);
+    });
+    return calls;
+  };
+  const talk = async (user: string, id: string, data: object) => {
+    const u = mockDb.users.find((x) => x.id === user)!;
+    const token = jwt.sign({ sub: u.id, role: u.role, name: u.name, email: u.email, agencyId: u.agencyId }, JWT_SECRET);
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/ai/${id}/talk`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return { status: res.status, events: (await res.text()).trim().split('\n').map((l) => JSON.parse(l)) };
+  };
+
+  it('needs a Sarvam key and access to the agent to talk', async () => {
+    vi.stubEnv('SARVAM_API_KEY', '');
+    const { id } = (await api('admin1', 'POST', '', body)).body.agent;
+    expect((await api('admin1', 'GET')).body.voiceReady).toBe(false);
+    expect((await talk('admin1', id, {})).status).toBe(503);
+    expect((await talk('admin2', id, {})).status).toBe(404);
+    expect((await talk('emp1', id, {})).status).toBe(403);
+  });
+
+  it('greets, then answers speech sentence by sentence and in order', async () => {
+    const calls = stubSarvam((path, sent) => {
+      if (path === '/speech-to-text') return Response.json({ transcript: 'माझा हप्ता कधी आहे?' });
+      if (path === '/text-to-speech') return Response.json({ audios: [`mp3:${sent.text}`] });
+      const parts = ['मी स्वयंचलित ', 'सहाय्यक आहे. तुम्हाला', ' मदत हवी आहे का?'];
+      return new Response(
+        parts.map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('') +
+          'data: {"choices":[]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const { id } = (await api('admin1', 'POST', '', body)).body.agent;
+
+    expect((await talk('admin1', id, {})).events).toEqual([
+      { type: 'reply', text: 'Namaskar', audio: 'mp3:Namaskar' },
+      { type: 'done' },
+    ]);
+
+    const audio = Buffer.from('RIFF').toString('base64');
+    const history = [{ role: 'assistant', content: 'Namaskar' }];
+    expect((await talk('admin1', id, { audio, history })).events).toEqual([
+      { type: 'heard', text: 'माझा हप्ता कधी आहे?' },
+      { type: 'reply', text: 'मी स्वयंचलित सहाय्यक आहे.', audio: 'mp3:मी स्वयंचलित सहाय्यक आहे.' },
+      { type: 'reply', text: 'तुम्हाला मदत हवी आहे का?', audio: 'mp3:तुम्हाला मदत हवी आहे का?' },
+      { type: 'done' },
+    ]);
+    const chat = calls.find((c) => c.path === '/v2/chat/completions')!.body;
+    expect(chat.messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user']);
+    expect(calls.find((c) => c.path === '/speech-to-text')!.body.language_code).toBe('mr-IN');
+  });
+
+  it('explains a rejected key and used-up credit without leaking the response', async () => {
+    let status = 403;
+    stubSarvam(() => new Response('secret detail', { status }));
+    const { id } = (await api('admin1', 'POST', '', body)).body.agent;
+    expect((await talk('admin1', id, {})).events[0].error).toContain('rejected the API key');
+    status = 402;
+    const { events } = await talk('admin1', id, {});
+    expect(events[0].error).toContain('credit is used up');
+    expect(JSON.stringify(events)).not.toContain('secret detail');
   });
 });

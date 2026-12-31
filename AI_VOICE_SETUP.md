@@ -2,11 +2,28 @@
 
 ## Status
 
-AI voice calls do not work yet and are disabled. The USB IVR has no audio interface, so nothing can hear the caller or speak to them. A laptop microphone next to a speaker is not an accepted substitute.
+| Part | Status |
+|---|---|
+| Talking to an AI agent in the browser, through Sarvam | Works on a local server with real Sarvam, 31 December 2026. A full Marathi conversation with an interruption was tested in the browser with synthetic customer speech, and one turn each in Hindi and English on the server. Not yet tested with a real microphone or on the live site |
+| AI answering or making calls on the SIM device | Blocked. The device gives the computer no call audio |
 
-What exists: AI agent setup in Telephony Settings, then AI Voice Agents. It saves the language, voice, greeting, instructions, knowledge base, rules, outcomes and time limit. Agents stay drafts, and the server refuses to publish them.
+The server refuses to publish agents for calls. A laptop microphone next to a speaker is not an accepted substitute.
 
-What is not built: speech recognition, the conversation engine, live speech output, campaigns, the live AI dashboard and the Windows connector. Without call audio, none of them could be tested on a real call.
+## Talking to an agent
+
+1. Create a key in the [Sarvam dashboard](https://indus.sarvam.ai/key-management). Never put it in chat, code or Git.
+2. On this computer, add it after `SARVAM_API_KEY=` in `.env` and restart the server. For the live site, add `SARVAM_API_KEY` in Render under Environment.
+3. In Solvance, open Telephony Settings, then AI Voice Agents. Choose **Talk** on an agent, then **Start talking**.
+
+You can choose which audio input the agent hears from and which output it speaks to. Talking while the agent speaks interrupts it. The conversation is not saved.
+
+| Step | Sarvam model |
+|---|---|
+| Speech to text | `saaras:v4` |
+| Reply | `sarvam-105b-conversations` |
+| Text to speech | `bulbul:v4-flash` |
+
+Each conversation uses Sarvam credit. `python sarvam_hello.py` makes one small call to check the key.
 
 ## The test computer
 

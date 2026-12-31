@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
+import { TalkToAgent } from './TalkToAgent';
 
 type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
 
@@ -10,7 +11,6 @@ interface AgentConfig {
   name: string;
   language: Language;
   voiceGender: 'female' | 'male';
-  voiceName: string;
   speechRate: number;
   objective: string;
   instructions: string;
@@ -22,7 +22,6 @@ interface AgentConfig {
   followUpRules: string;
   outcomes: string[];
   maxDurationMin: number;
-  engine: 'local' | 'cloud';
 }
 interface Agent extends AgentConfig {
   id: string;
@@ -34,6 +33,7 @@ interface AgentsResponse {
   agents: Agent[];
   agencies: { id: string; name: string }[];
   publishBlocker: string;
+  voiceReady: boolean;
 }
 
 const LANGUAGES: Record<Language, string> = { 'mr-IN': 'Marathi', 'hi-IN': 'Hindi', 'en-IN': 'English' };
@@ -53,7 +53,6 @@ const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
   name: '',
   language: 'mr-IN',
   voiceGender: 'female',
-  voiceName: '',
   speechRate: 1,
   objective: '',
   instructions: '',
@@ -66,29 +65,15 @@ const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
   followUpRules: '',
   outcomes: ['PTP', 'CBK', 'PAID', 'WRONG_NUMBER', 'REFUSED', 'DISPUTE', 'OPT_OUT'],
   maxDurationMin: 5,
-  engine: 'local',
 };
-
-/** Voices really installed in this browser. The list can arrive late, so listen for changes. */
-function useInstalledVoices(): SpeechSynthesisVoice[] {
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  useEffect(() => {
-    if (!('speechSynthesis' in window)) return;
-    const read = () => setVoices(window.speechSynthesis.getVoices());
-    read();
-    window.speechSynthesis.addEventListener('voiceschanged', read);
-    return () => window.speechSynthesis.removeEventListener('voiceschanged', read);
-  }, []);
-  return voices;
-}
 
 export function AiAgentsPanel() {
   const addToast = useUIStore((s) => s.addToast);
-  const voices = useInstalledVoices();
   const [data, setData] = useState<AgentsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
+  const [talking, setTalking] = useState<Agent | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -99,19 +84,6 @@ export function AiAgentsPanel() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-
-  const matching = voices.filter((v) => v.lang.replace('_', '-').slice(0, 2) === draft?.language.slice(0, 2));
-
-  const preview = () => {
-    const voice = matching.find((v) => v.name === draft?.voiceName);
-    if (!draft || !voice) return;
-    const speech = new SpeechSynthesisUtterance(draft.greeting || draft.name);
-    speech.voice = voice;
-    speech.lang = voice.lang;
-    speech.rate = draft.speechRate;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(speech);
-  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,8 +122,11 @@ export function AiAgentsPanel() {
       )}
       {data && (
         <Card className="border-warning/40 bg-warning-soft p-4 text-xs text-warning-fg">
-          <p className="font-semibold">Agents can be prepared, but not published</p>
+          <p className="font-semibold">You can talk to an agent here, but not publish it for calls</p>
           <p className="mt-1">{data.publishBlocker}</p>
+          {!data.voiceReady && (
+            <p className="mt-1 font-semibold">To talk to an agent, add SARVAM_API_KEY in Render, under Environment.</p>
+          )}
         </Card>
       )}
 
@@ -176,6 +151,9 @@ export function AiAgentsPanel() {
               </div>
               <div className="flex items-center gap-2">
                 <Badge>{a.status === 'draft' ? 'Draft' : 'Published'}</Badge>
+                <Button size="sm" disabled={!data.voiceReady} onClick={() => setTalking(a)}>
+                  Talk
+                </Button>
                 <Button size="sm" variant="outline" disabled title={data.publishBlocker}>
                   Publish
                 </Button>
@@ -190,6 +168,8 @@ export function AiAgentsPanel() {
           ))}
         </ul>
       </Card>
+
+      {talking && <TalkToAgent key={talking.id} agent={talking} onClose={() => setTalking(null)} />}
 
       {draft && (
         <Card className="p-4">
@@ -206,7 +186,7 @@ export function AiAgentsPanel() {
                   ))}
                 </select>
               )}
-              <select aria-label="Language" value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Language, voiceName: '' })} className={selectClass}>
+              <select aria-label="Language" value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Language })} className={selectClass}>
                 {Object.entries(LANGUAGES).map(([code, label]) => (
                   <option key={code} value={code}>
                     {label}
@@ -216,25 +196,6 @@ export function AiAgentsPanel() {
               <select aria-label="Voice type" value={draft.voiceGender} onChange={(e) => setDraft({ ...draft, voiceGender: e.target.value as 'female' | 'male' })} className={selectClass}>
                 <option value="female">Female voice</option>
                 <option value="male">Male voice</option>
-              </select>
-              <div className="flex gap-2">
-                <select aria-label="Installed voice" value={draft.voiceName} disabled={matching.length === 0} onChange={(e) => setDraft({ ...draft, voiceName: e.target.value })} className={selectClass}>
-                  <option value="">
-                    {matching.length ? 'Choose a voice' : `No ${LANGUAGES[draft.language]} voice on this computer`}
-                  </option>
-                  {matching.map((v) => (
-                    <option key={v.voiceURI} value={v.name}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-                <Button variant="outline" disabled={!matching.some((v) => v.name === draft.voiceName)} onClick={preview}>
-                  Preview
-                </Button>
-              </div>
-              <select aria-label="AI engine" value={draft.engine} onChange={(e) => setDraft({ ...draft, engine: e.target.value as 'local' | 'cloud' })} className={selectClass}>
-                <option value="local">Local AI (none installed yet)</option>
-                <option value="cloud">Cloud AI (none configured yet)</option>
               </select>
               <FloatingInput label="Speech rate (0.5 to 2)" type="number" min={0.5} max={2} step={0.1} value={draft.speechRate} onChange={(e) => setDraft({ ...draft, speechRate: Number(e.target.value) })} />
               <FloatingInput label="Maximum call minutes" type="number" min={1} max={30} value={draft.maxDurationMin} onChange={(e) => setDraft({ ...draft, maxDurationMin: Number(e.target.value) })} />

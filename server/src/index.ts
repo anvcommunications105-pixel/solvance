@@ -146,7 +146,7 @@ app.use('/api', apiLimiter);
 app.use('/api', (req, res, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
     res.on('finish', () => {
-      if (res.statusCode < 400 && NODE_ENV !== 'test') {
+      if (res.statusCode < 400 && NODE_ENV !== 'test' && !res.locals.skipSave) {
         scheduleSaveDatabase(150);
       }
     });
