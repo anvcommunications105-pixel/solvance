@@ -10,11 +10,17 @@ USB IVR (physical SIM) and AI voice, 31 December 2026. See also [HARDWARE_TEST_R
 - One user at a time per device; agencies cannot see each other's devices, calls or customers
 - Provider choice per user. While USB IVR is selected, every Vobiz call route is refused
 - AI agent drafts
+- Talking to an AI agent in the browser through Sarvam, with interruption. Tests replace Sarvam's answers; a real conversation is pending
 
-## Built, but not tested with the real device
+## Tested with the real device on the live site
 
-- Connecting from Chrome or Edge, live events, unplug and reconnect
-- Incoming call popup, USB softphone panel and diagnostics (checked with simulated calls only)
+- Connecting from the browser, live status, incoming call popup with caller number
+
+## Built, but not yet confirmed with the real device
+
+- End of call, wrap-up and the saved row in Call Logs
+- Customer details for a known caller
+- Unplug and reconnect
 
 ## Blocked
 
@@ -25,21 +31,21 @@ USB IVR (physical SIM) and AI voice, 31 December 2026. See also [HARDWARE_TEST_R
 
 ## Not built
 
-Windows connector, speech recognition, conversation engine, live speech, AI test chat, AI campaigns, live AI dashboard, human takeover.
+Windows connector, AI phone calls, AI campaigns, live AI dashboard, human takeover.
 
 ## Acceptance criteria
 
 | Criterion | Result |
 |---|---|
-| USB connectivity | PASS in Windows. Not tested in Solvance |
-| Incoming caller number detected | PASS in the owner's terminal test. Not tested in Solvance |
+| USB connectivity | PASS with the real device on the live site |
+| Incoming caller number detected | PASS with a real call on the live site |
 | Incoming call answered | BLOCKED: no command |
 | Outgoing call placed | BLOCKED: no command |
 | Manual two-way audio | BLOCKED: no audio interface |
 | AI hears the caller | BLOCKED: no audio interface |
 | Caller hears the AI | BLOCKED: no audio interface |
-| Marathi, Hindi and English conversation | BLOCKED: no audio interface |
-| Call interruption | BLOCKED: no audio interface |
+| Marathi, Hindi and English conversation | On calls: BLOCKED, no audio interface. In the browser: built, real test pending |
+| Call interruption | On calls: BLOCKED, no audio interface. In the browser: built, real test pending |
 | Hang-up | BLOCKED: no command |
 | Human takeover | BLOCKED: no audio interface |
 | Call history saved | PASS with simulated device messages in tests. Real call pending |
