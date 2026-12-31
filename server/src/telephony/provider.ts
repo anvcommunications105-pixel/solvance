@@ -779,6 +779,7 @@ export class VobizProvider implements TelephonyProvider {
         const initMs = Date.parse(rowStartedAt);
         if (normTo && Number.isFinite(initMs)) {
           existing = telephonyStore.calls.find((c) => {
+            if (c.source === 'usb_ivr') return false;
             const cTo = normalizeToE164(c.to);
             const cStartMs = Date.parse(c.startedAt);
             return cTo === normTo && Number.isFinite(cStartMs) && Math.abs(cStartMs - initMs) <= 60_000;

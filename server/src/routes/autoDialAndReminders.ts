@@ -10,6 +10,7 @@ import { normalizeToE164 } from '../telephony/phone.ts';
 import { TelephonyProvider } from '../telephony/provider.ts';
 import { runPreCallChecks } from '../telephony/routing.ts';
 import { telephonyStore } from '../telephony/store.ts';
+import { requireVobizSelected } from '../telephony/usbIvr/routes.ts';
 import { resolveVoiceRouteAndIdentity } from '../telephony/voiceRoutingService.ts';
 import { applyDataVisibilityToAccount, resolveFieldVisibility } from '../utils/dataVisibility.ts';
 import { AgencySettingsConfig, AutoDialQueue, AutoDialQueueItem, ScreenShareSession } from '../types.ts';
@@ -42,7 +43,7 @@ export function createAutoDialAndRemindersRouter(
   const router = Router();
 
   // ── QUICK DIAL (supports opaque accountId when mobile is masked) ─────────
-  router.post('/smart-ob/quick-dial', authenticate, requireActiveSubscription, async (req: AuthedRequest, res) => {
+  router.post('/smart-ob/quick-dial', authenticate, requireActiveSubscription, requireVobizSelected, async (req: AuthedRequest, res) => {
     const actor = getActorContext(req);
     const accountId = sanitizeString(req.body.accountId);
     const rawTo = sanitizeString(req.body.to);
@@ -289,7 +290,7 @@ export function createAutoDialAndRemindersRouter(
     }
   }
 
-  router.post('/smart-ob/auto-dial/start', authenticate, requireActiveSubscription, async (req: AuthedRequest, res) => {
+  router.post('/smart-ob/auto-dial/start', authenticate, requireActiveSubscription, requireVobizSelected, async (req: AuthedRequest, res) => {
     const actor = getActorContext(req);
     const activeExisting = mockDb.autoDialQueues.find(
       (q) => q.employeeId === actor.userId && q.status === 'running',
@@ -327,7 +328,7 @@ export function createAutoDialAndRemindersRouter(
     res.status(201).json({ queue });
   });
 
-  router.post('/smart-ob/auto-dial/:id/next', authenticate, requireActiveSubscription, async (req: AuthedRequest, res) => {
+  router.post('/smart-ob/auto-dial/:id/next', authenticate, requireActiveSubscription, requireVobizSelected, async (req: AuthedRequest, res) => {
     const actor = getActorContext(req);
     const queue = mockDb.autoDialQueues.find((q) => q.id === req.params.id);
     if (!queue || queue.employeeId !== actor.userId) {
@@ -392,7 +393,7 @@ export function createAutoDialAndRemindersRouter(
     res.json({ queue });
   });
 
-  router.post('/smart-ob/auto-dial/:id/resume', authenticate, requireActiveSubscription, async (req: AuthedRequest, res) => {
+  router.post('/smart-ob/auto-dial/:id/resume', authenticate, requireActiveSubscription, requireVobizSelected, async (req: AuthedRequest, res) => {
     const actor = getActorContext(req);
     const queue = mockDb.autoDialQueues.find((q) => q.id === req.params.id);
     if (!queue || queue.employeeId !== actor.userId) {

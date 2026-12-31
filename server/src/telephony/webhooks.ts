@@ -135,6 +135,7 @@ export function findMatchingCall(params: {
 
   if (normTo || normFrom) {
     const found = telephonyStore.calls.find((c) => {
+      if (c.source === 'usb_ivr') return false;
       const cStart = Date.parse(c.startedAt);
       if (!Number.isFinite(cStart) || Math.abs(nowMs - cStart) > windowMs) return false;
       const cTo = normalizeToE164(c.to);

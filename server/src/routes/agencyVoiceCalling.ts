@@ -6,6 +6,7 @@ import { saveDatabase } from '../data/persistence.ts';
 import { authenticate, AuthedRequest, requireRole, sanitizeString } from '../middleware/auth.ts';
 import { maskPhoneNumber, normalizeToE164 } from '../telephony/phone.ts';
 import { TelephonyProvider } from '../telephony/provider.ts';
+import { requireVobizSelected } from '../telephony/usbIvr/routes.ts';
 import {
   computeAgencyRouteCostComparison,
   getJioBusinessSipReadiness,
@@ -437,6 +438,7 @@ export function createAgencyVoiceCallingRouter(provider: TelephonyProvider): Rou
     '/superadmin/agencies/:id/voice-calling/controlled-test',
     authenticate,
     requireRole('Super Admin'),
+    requireVobizSelected,
     async (req: AuthedRequest, res) => {
       const agencyId = sanitizeString(req.params.id);
       const agency = mockDb.agencies.find((a) => a.id === agencyId);

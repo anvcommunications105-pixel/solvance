@@ -42,7 +42,7 @@ export interface TelephonyCallRecord {
   providerCallId?: string;
   vobizCallUuid?: string;
   sipCallId?: string;
-  source?: 'webrtc' | 'softphone' | 'api' | 'inbound';
+  source?: 'webrtc' | 'softphone' | 'api' | 'inbound' | 'usb_ivr';
   agencyId?: string | null;
   userId?: string;
   assignedNumberId?: string;
@@ -109,6 +109,15 @@ export interface TelephonyCallRecord {
   aiVoiceCostInr?: number | null;
   transferCostInr?: number | null;
   costSource?: 'provider_actual' | 'estimate' | 'unavailable';
+  usbDeviceId?: string;
+  usbEventId?: string;
+  /** Clock value reported by the USB device. What moment it marks is undocumented. */
+  deviceTimestamp?: string;
+  /** False when the device was unplugged before it reported FREE. */
+  endTimeVerified?: boolean;
+  /** Ring plus talk time as seen by the device. Not talk time. */
+  engagedSeconds?: number;
+  simulated?: boolean;
 }
 
 export interface SipEndpoint {
