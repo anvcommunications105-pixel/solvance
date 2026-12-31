@@ -72,6 +72,9 @@ export function CallLogPage() {
   const [direction, setDirection] = useState('all');
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
+  const [provider, setProvider] = useState('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
@@ -81,7 +84,7 @@ export function CallLogPage() {
     try {
       const [callsRes, repRes] = await Promise.all([
         apiFetch<{ calls: TelephonyCall[] }>(
-          `/telephony/calls?direction=${direction}&status=${status}&search=${encodeURIComponent(search)}`,
+          `/telephony/calls?direction=${direction}&status=${status}&search=${encodeURIComponent(search)}&provider=${provider}&from=${from}&to=${to}`,
         ),
         apiFetch<TelephonyReport>('/telephony/reports'),
       ]);
@@ -92,7 +95,7 @@ export function CallLogPage() {
     } finally {
       if (!opts?.silent) setLoading(false);
     }
-  }, [direction, status, search]);
+  }, [direction, status, search, provider, from, to]);
 
   useEffect(() => {
     void load();
@@ -243,6 +246,7 @@ export function CallLogPage() {
 
   const exportRows = calls.map((c) => ({
     CallUUID: c.callUuid,
+    Provider: c.source === 'usb_ivr' ? 'USB IVR' : 'Vobiz',
     Direction: c.direction,
     From: c.maskedFrom,
     To: c.maskedTo,
@@ -310,6 +314,32 @@ export function CallLogPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label="Filter provider"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
+              className="min-h-[40px] rounded-control border border-border bg-bg-surface px-3 text-xs"
+            >
+              <option value="all">All Providers</option>
+              <option value="vobiz">Vobiz</option>
+              <option value="usb_ivr">USB IVR</option>
+            </select>
+            <input
+              type="date"
+              aria-label="From date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => setFrom(e.target.value)}
+              className="min-h-[40px] rounded-control border border-border bg-bg-surface px-3 text-xs"
+            />
+            <input
+              type="date"
+              aria-label="To date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => setTo(e.target.value)}
+              className="min-h-[40px] rounded-control border border-border bg-bg-surface px-3 text-xs"
+            />
+            <select
               aria-label="Filter direction"
               value={direction}
               onChange={(e) => setDirection(e.target.value)}
@@ -327,6 +357,7 @@ export function CallLogPage() {
             >
               <option value="all">All Statuses</option>
               <option value="completed">Completed</option>
+              <option value="ended">Ended (USB, outcome not set)</option>
               <option value="no_answer">No Answer</option>
               <option value="busy">Busy</option>
               <option value="failed">Failed</option>

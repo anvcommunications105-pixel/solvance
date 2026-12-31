@@ -513,7 +513,7 @@ export function computeAgencyRouteCostComparison(agencyId: string) {
 
   // Include historical telephonyStore.calls for this agency that predate voiceCostLedger
   const legacyCalls = telephonyStore.calls.filter(
-    (c) => (c.agencyId || 'ag-1') === agencyId && !ledgerCallUuids.has(c.callUuid),
+    (c) => c.source !== 'usb_ivr' && (c.agencyId || 'ag-1') === agencyId && !ledgerCallUuids.has(c.callUuid),
   );
 
   return routes.map((route) => {

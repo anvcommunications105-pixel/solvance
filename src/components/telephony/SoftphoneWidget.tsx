@@ -35,6 +35,8 @@ import {
   useTelephonyStore,
   VobizNumberOption,
 } from '@/store/useTelephonyStore';
+import { useUsbIvrStore } from '@/store/useUsbIvrStore';
+import { ProviderSwitch, UsbIncomingPopup, UsbIvrPanel } from './UsbIvrPanel';
 import { useAppMode } from '@/hooks/useAppMode';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -101,6 +103,17 @@ export function SoftphoneWidget() {
     rejectIncomingCall,
   } = useTelephonyStore();
 
+  const usbSelected = useUsbIvrStore((s) => s.provider === 'usb_ivr');
+  const usbAvailable = useUsbIvrStore((s) => Boolean(s.overview?.usbAvailable));
+  const usbConnected = useUsbIvrStore((s) => s.connection === 'connected');
+
+  useEffect(() => {
+    if (!isSessionActive) return;
+    const { loadOverview, reset } = useUsbIvrStore.getState();
+    void loadOverview().catch(() => undefined);
+    return () => void reset();
+  }, [isSessionActive, userId]);
+
   const [dialInput, setDialInput] = useState('');
   const [dialError, setDialError] = useState<string | null>(null);
   const [dncPrompt, setDncPrompt] = useState<{ canOverride: boolean } | null>(null);
@@ -150,6 +163,7 @@ export function SoftphoneWidget() {
   // Wrap-up state (disposition starts blank — never defaulted to PTP; remarks optional)
   const [wrapDisp, setWrapDisp] = useState('');
   const [wrapNotes, setWrapNotes] = useState('');
+  const [wrapAnswered, setWrapAnswered] = useState<'' | 'yes' | 'no'>('');
   const [wrapError, setWrapError] = useState<string | null>(null);
   const [wrapNextDate, setWrapNextDate] = useState(
     new Date(Date.now() + 86400000).toISOString().slice(0, 10),
@@ -167,12 +181,14 @@ export function SoftphoneWidget() {
       setWrapDisp('');
     }
     setWrapNotes('');
+    setWrapAnswered('');
     setWrapError(null);
   }, [wrapUpCall]);
 
-  // Initialize softphone config, vobiz-webrtc-sdk registration & recover active calls on refresh
+  // Initialize softphone config, vobiz-webrtc-sdk registration & recover active calls on refresh.
+  // Skipped while USB IVR is selected so that Vobiz stays disconnected.
   useEffect(() => {
-    if (!isSessionActive) return;
+    if (!isSessionActive || usbSelected) return;
     let mounted = true;
 
     const syncWebRtcState = (
@@ -354,7 +370,7 @@ export function SoftphoneWidget() {
       mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange);
       stopSipRegistration();
     };
-  }, [isSessionActive, userId, refreshAudioDevices, setConfig, setSipStatus, setActiveCall, setIncomingCall, setWrapUpCall, setCallStatusOverride, setMicPermission]);
+  }, [isSessionActive, usbSelected, userId, refreshAudioDevices, setConfig, setSipStatus, setActiveCall, setIncomingCall, setWrapUpCall, setCallStatusOverride, setMicPermission]);
 
   useEffect(() => {
     void applyAudioOutputDevice(remoteAudioRef.current, selectedSpeaker || undefined);
@@ -582,6 +598,7 @@ export function SoftphoneWidget() {
         disposition: wrapDisp,
         notes: wrapNotes.trim(),
         nextActionDate: wrapNextDate,
+        ...(wrapUpCall.source === 'usb_ivr' && wrapAnswered ? { answered: wrapAnswered === 'yes' } : {}),
       }),
     });
     setWrapUpCall(null);
@@ -594,6 +611,7 @@ export function SoftphoneWidget() {
 
   return (
     <>
+      <UsbIncomingPopup />
       {/* Incoming Call Screen-Pop Modal */}
       {incomingCall && (
         <div
@@ -673,10 +691,30 @@ export function SoftphoneWidget() {
           <Card className="w-full max-w-md p-6 shadow-elevated">
             <h2 className="text-lg font-bold text-text">After-Call Wrap-Up (Required)</h2>
             <p className="mt-1 text-xs text-text-muted">
-              {wrapUpCall.customerName || wrapUpCall.maskedTo} • {wrapUpCall.accountNumber || 'Lead'}
+              {wrapUpCall.customerName ||
+                (wrapUpCall.source === 'usb_ivr' ? wrapUpCall.maskedFrom : wrapUpCall.maskedTo)}{' '}
+              • {wrapUpCall.accountNumber || 'Lead'}
+              {wrapUpCall.simulated && ' • Simulation, not saved'}
             </p>
 
             <form onSubmit={handleSaveWrapUp} className="mt-4 space-y-3">
+              {wrapUpCall.source === 'usb_ivr' && (
+                <div>
+                  <label htmlFor="usb-answered" className="mb-1 block text-xs font-medium text-text-muted">
+                    Was the call answered? The device cannot tell.
+                  </label>
+                  <select
+                    id="usb-answered"
+                    value={wrapAnswered}
+                    onChange={(e) => setWrapAnswered(e.target.value as '' | 'yes' | 'no')}
+                    className="min-h-[42px] w-full rounded-control border border-border bg-bg-surface px-3 text-sm"
+                  >
+                    <option value="">Not sure</option>
+                    <option value="yes">Yes, answered</option>
+                    <option value="no">No, missed</option>
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-medium text-text-muted">Disposition Code</label>
                 <select
@@ -766,14 +804,14 @@ export function SoftphoneWidget() {
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white">
             <Phone className="h-4 w-4" />
           </span>
-          <span className="hidden sm:inline">Softphone</span>
+          <span className="hidden sm:inline">{usbSelected ? 'USB IVR' : 'Softphone'}</span>
           <span
             className={`h-2.5 w-2.5 rounded-full ${
-              sipStatus === 'registered'
+              (usbSelected ? usbConnected : sipStatus === 'registered')
                 ? 'bg-[var(--ptp)]'
-                : sipStatus === 'error'
+                : !usbSelected && sipStatus === 'error'
                   ? 'bg-red-500'
-                  : sipStatus === 'unregistered'
+                  : usbSelected || sipStatus === 'unregistered'
                     ? 'bg-slate-400'
                     : 'bg-amber-400'
             }`}
@@ -815,11 +853,13 @@ export function SoftphoneWidget() {
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[10px] font-medium text-slate-400">VoBiz WebRTC</p>
+                  <p className="mt-0.5 text-[10px] font-medium text-slate-400">
+                    {usbSelected ? 'Physical SIM (USB IVR)' : 'VoBiz WebRTC'}
+                  </p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {(sipStatus === 'error' || sipStatus === 'unregistered') && lastEndpointRef.current && (
+                {!usbSelected && (sipStatus === 'error' || sipStatus === 'unregistered') && lastEndpointRef.current && (
                   <button
                     type="button"
                     aria-label="Reconnect softphone"
@@ -858,7 +898,8 @@ export function SoftphoneWidget() {
               </div>
             </div>
 
-            <div className="mt-2.5 flex items-center justify-between gap-2">
+            {(usbAvailable || usbSelected) && <ProviderSwitch disabled={Boolean(activeCall)} />}
+            {!usbSelected && <div className="mt-2.5 flex items-center justify-between gap-2">
               <span
                 title={sipError || sipStatus}
                 className={`inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-navy-800/90 px-2.5 py-1 text-[11px] font-medium ${
@@ -913,7 +954,7 @@ export function SoftphoneWidget() {
                   <Signal className="h-3 w-3" /> HD Audio
                 </span>
               )}
-            </div>
+            </div>}
           </div>
 
           <div
@@ -923,7 +964,9 @@ export function SoftphoneWidget() {
                 : 'flex flex-1 flex-col overflow-y-auto p-4 text-xs'
             }
           >
-            {activeCall ? (
+            {usbSelected ? (
+              <UsbIvrPanel />
+            ) : activeCall ? (
               /* Active Call Controls */
               <div className="flex flex-1 flex-col justify-between gap-4">
                 <div className="space-y-4">

@@ -100,6 +100,7 @@ router.get('/topbar/panels', authenticate, (req: AuthedRequest, res) => {
   const liveTelephonyCalls = telephonyStore.calls
     .filter((c) => ['initiated', 'ringing', 'in-progress', 'queued'].includes(c.status))
     .filter((c) => !userAgencyId || !c.agencyId || c.agencyId === userAgencyId)
+    .filter((c) => c.source !== 'usb_ivr' || canAccessCallRecord(req.user, c))
     .map((c) => ({
       id: c.id,
       agencyId: c.agencyId || userAgencyId,

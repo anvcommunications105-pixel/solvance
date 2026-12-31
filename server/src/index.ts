@@ -41,6 +41,8 @@ import {
 } from './data/persistence.ts';
 import { createTelephonyProvider, startRecordingFallbackSync } from './telephony/provider.ts';
 import { createVobizWebhookRouter } from './telephony/webhooks.ts';
+import { createUsbIvrRouter } from './telephony/usbIvr/routes.ts';
+import { createAiAgentsRouter } from './telephony/aiAgents/routes.ts';
 import { createCallLogsRouter, createDidRouter, createTelephonyRouter } from './telephony/routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -184,6 +186,8 @@ app.get('/api/health', async (_req, res) => {
 
 // API Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/usb-ivr', createUsbIvrRouter());
+app.use('/api/ai-agents', createAiAgentsRouter());
 app.use('/api', onboardingRoutes);
 app.use('/api/dashboard', authenticate, requireActiveSubscription, dashboardRoutes);
 app.use('/api/accounts', authenticate, requireActiveSubscription, accountRoutes);

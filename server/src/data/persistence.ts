@@ -6,6 +6,8 @@ import { Pool } from 'pg';
 import { mockDb } from './mockDb.ts';
 import { DEFAULT_ROLE_DIAL_POLICY, telephonyStore } from '../telephony/store.ts';
 import { generateDefaultSubscriptionPlans } from './seedGenerator.ts';
+import { applyUsbIvrSnapshot, PersistedUsbIvr, snapshotUsbIvr } from '../telephony/usbIvr/store.ts';
+import { AiVoiceAgent, aiAgentStore } from '../telephony/aiAgents/store.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,6 +23,9 @@ export interface PersistedDatabase {
   purgedV2?: boolean;
   purgedPortfolioV3?: boolean;
   updatedAt: string;
+  /** Added with USB IVR support; absent in older snapshots. */
+  usbIvr?: PersistedUsbIvr;
+  aiAgents?: AiVoiceAgent[];
   preserved: {
     agencies?: typeof mockDb.agencies;
     assignedNumbers?: typeof mockDb.assignedNumbers;
@@ -103,6 +108,8 @@ export function snapshotDatabase(): PersistedDatabase {
     purgedV2: true,
     purgedPortfolioV3: true,
     updatedAt: new Date().toISOString(),
+    usbIvr: snapshotUsbIvr(),
+    aiAgents: aiAgentStore.agents,
     preserved: {
       agencies: mockDb.agencies,
       assignedNumbers: mockDb.assignedNumbers,
@@ -396,6 +403,8 @@ function resetMemoryToBlankSlate(): void {
   mockDb.devices = [];
   mockDb.screenShares = [];
   mockDb.liveActivity = [];
+  applyUsbIvrSnapshot();
+  aiAgentStore.agents = [];
   telephonyStore.calls = [];
   telephonyStore.campaigns = [];
   telephonyStore.rawWebhookEvents = [];
@@ -407,6 +416,8 @@ export function applySnapshotToMemory(db: PersistedDatabase): void {
     return;
   }
 
+  applyUsbIvrSnapshot(db.usbIvr);
+  aiAgentStore.agents = Array.isArray(db.aiAgents) ? db.aiAgents : [];
   mockDb.agencies = Array.isArray(db.preserved.agencies) ? db.preserved.agencies : [];
   if (mockDb.agencies.length > 0) {
     knownNonZeroAgencies = true;

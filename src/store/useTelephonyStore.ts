@@ -19,7 +19,9 @@ export interface TelephonyCall {
   providerCallId?: string;
   vobizCallUuid?: string;
   sipCallId?: string;
-  source?: 'webrtc' | 'softphone' | 'api' | 'inbound';
+  source?: 'webrtc' | 'softphone' | 'api' | 'inbound' | 'usb_ivr';
+  simulated?: boolean;
+  engagedSeconds?: number;
   direction: 'outbound' | 'inbound';
   from: string;
   to: string;
@@ -206,6 +208,16 @@ export const useTelephonyStore = create<TelephonyState>((set, get) => ({
 
   dialOutbound: async ({ to, accountId, contactType = 'primary', dncOverrideReason }) => {
     const { callerId, assignedMobileNumber, sipStatus, sipError, dialInFlight, activeCall } = get();
+    // Loaded lazily because the USB store imports this one. The server enforces the same rule.
+    const { useUsbIvrStore } = await import('./useUsbIvrStore');
+    if (useUsbIvrStore.getState().provider === 'usb_ivr') {
+      useUIStore.getState().addToast({
+        title: 'USB IVR cannot place calls yet',
+        description: 'The manufacturer has not provided a dial command. Switch to Vobiz in the softphone to call.',
+        variant: 'error',
+      });
+      return;
+    }
     if (dialMutex || dialInFlight || activeCall) {
       return;
     }

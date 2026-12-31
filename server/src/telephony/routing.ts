@@ -237,8 +237,10 @@ export function runPreCallChecks(input: PreCallCheckInput): PreCallCheckResult {
   }
   checks.push({ name: 'VOBIZ Wallet Balance', status: 'pass', detail: `₹${telephonyStore.walletBalanceInr.toFixed(2)} available` });
 
-  const activeCount = telephonyStore.calls.filter((c) =>
-    ['initiating', 'dialing', 'ringing', 'in-progress', 'on-hold'].includes(c.status),
+  const activeCount = telephonyStore.calls.filter(
+    (c) =>
+      c.source !== 'usb_ivr' &&
+      ['initiating', 'dialing', 'ringing', 'in-progress', 'on-hold'].includes(c.status),
   ).length;
   if (activeCount >= telephonyStore.compliance.maxConcurrency) {
     checks.push({ name: 'Concurrency & Rate Limits', status: 'fail', detail: `${activeCount}/${telephonyStore.compliance.maxConcurrency} simultaneous calls active` });

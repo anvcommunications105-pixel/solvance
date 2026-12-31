@@ -1,0 +1,281 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@/components/ui/Primitives';
+import { apiFetch } from '@/services/api';
+import { useUIStore } from '@/store/useUIStore';
+
+type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
+
+interface AgentConfig {
+  agencyId: string;
+  name: string;
+  language: Language;
+  voiceGender: 'female' | 'male';
+  voiceName: string;
+  speechRate: number;
+  objective: string;
+  instructions: string;
+  greeting: string;
+  closing: string;
+  knowledgeBase: string;
+  rules: string;
+  transferRules: string;
+  followUpRules: string;
+  outcomes: string[];
+  maxDurationMin: number;
+  engine: 'local' | 'cloud';
+}
+interface Agent extends AgentConfig {
+  id: string;
+  status: 'draft' | 'published';
+  updatedAt: string;
+  updatedBy: string;
+}
+interface AgentsResponse {
+  agents: Agent[];
+  agencies: { id: string; name: string }[];
+  publishBlocker: string;
+}
+
+const LANGUAGES: Record<Language, string> = { 'mr-IN': 'Marathi', 'hi-IN': 'Hindi', 'en-IN': 'English' };
+
+const TEXT_FIELDS: [keyof AgentConfig, string, number][] = [
+  ['objective', 'Conversation objective', 2],
+  ['greeting', 'Greeting. The agent must say it is an automated assistant.', 2],
+  ['closing', 'Closing message', 2],
+  ['instructions', 'Instructions', 4],
+  ['knowledgeBase', 'Knowledge base', 4],
+  ['rules', 'Conversation rules', 3],
+  ['transferRules', 'When to transfer to a person', 2],
+  ['followUpRules', 'Follow-up rules', 2],
+];
+
+const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
+  name: '',
+  language: 'mr-IN',
+  voiceGender: 'female',
+  voiceName: '',
+  speechRate: 1,
+  objective: '',
+  instructions: '',
+  greeting: '',
+  closing: '',
+  knowledgeBase: '',
+  rules:
+    'Say that you are an automated assistant. Confirm the identity of the person before sharing any account detail. Never threaten or mislead. Stop calling anyone who opts out.',
+  transferRules: 'Transfer when the customer disputes the debt, reports hardship, is upset or asks for a person.',
+  followUpRules: '',
+  outcomes: ['PTP', 'CBK', 'PAID', 'WRONG_NUMBER', 'REFUSED', 'DISPUTE', 'OPT_OUT'],
+  maxDurationMin: 5,
+  engine: 'local',
+};
+
+/** Voices really installed in this browser. The list can arrive late, so listen for changes. */
+function useInstalledVoices(): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const read = () => setVoices(window.speechSynthesis.getVoices());
+    read();
+    window.speechSynthesis.addEventListener('voiceschanged', read);
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', read);
+  }, []);
+  return voices;
+}
+
+export function AiAgentsPanel() {
+  const addToast = useUIStore((s) => s.addToast);
+  const voices = useInstalledVoices();
+  const [data, setData] = useState<AgentsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
+  const [deleting, setDeleting] = useState<Agent | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await apiFetch<AgentsResponse>('/ai-agents'));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load AI agents');
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  const matching = voices.filter((v) => v.lang.replace('_', '-').slice(0, 2) === draft?.language.slice(0, 2));
+
+  const preview = () => {
+    const voice = matching.find((v) => v.name === draft?.voiceName);
+    if (!draft || !voice) return;
+    const speech = new SpeechSynthesisUtterance(draft.greeting || draft.name);
+    speech.voice = voice;
+    speech.lang = voice.lang;
+    speech.rate = draft.speechRate;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(speech);
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft) return;
+    const { id, ...body } = draft;
+    try {
+      await apiFetch(id ? `/ai-agents/${id}` : '/ai-agents', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+      setDraft(null);
+      addToast({ title: 'AI agent saved as draft', variant: 'success' });
+      await load();
+    } catch (err) {
+      addToast({ title: 'AI agent not saved', description: (err as Error).message, variant: 'error' });
+    }
+  };
+
+  const remove = async () => {
+    if (!deleting) return;
+    try {
+      await apiFetch(`/ai-agents/${deleting.id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      addToast({ title: 'AI agent not deleted', description: (err as Error).message, variant: 'error' });
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  const selectClass = 'min-h-[48px] w-full rounded-control border border-border bg-bg-surface px-3 text-sm';
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <Card role="alert" className="border-danger/30 bg-danger-soft p-3 text-xs text-danger-fg">
+          {error}
+        </Card>
+      )}
+      {data && (
+        <Card className="border-warning/40 bg-warning-soft p-4 text-xs text-warning-fg">
+          <p className="font-semibold">Agents can be prepared, but not published</p>
+          <p className="mt-1">{data.publishBlocker}</p>
+        </Card>
+      )}
+
+      <Card className="p-4">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-text">AI voice agents</h2>
+          <Button size="sm" disabled={!data} onClick={() => setDraft({ ...DEFAULTS, agencyId: data?.agencies[0]?.id ?? '' })}>
+            Create agent
+          </Button>
+        </div>
+        {data?.agents.length === 0 && (
+          <EmptyState title="No AI agents yet" description="Create one to prepare its language, voice and conversation rules." />
+        )}
+        <ul className="divide-y divide-border">
+          {data?.agents.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
+              <div>
+                <p className="text-sm font-semibold text-text">{a.name}</p>
+                <p className="text-text-muted">
+                  {LANGUAGES[a.language]} • {a.voiceGender} • up to {a.maxDurationMin} min • saved by {a.updatedBy}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge>{a.status === 'draft' ? 'Draft' : 'Published'}</Badge>
+                <Button size="sm" variant="outline" disabled title={data.publishBlocker}>
+                  Publish
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setDraft(a)}>
+                  Edit
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setDeleting(a)}>
+                  Delete
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      {draft && (
+        <Card className="p-4">
+          <form onSubmit={(e) => void save(e)} className="space-y-4">
+            <h2 className="text-sm font-bold text-text">{draft.id ? 'Edit agent' : 'Create agent'}</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FloatingInput label="Agent name" required minLength={2} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+              {!draft.id && data && data.agencies.length > 1 && (
+                <select aria-label="Agency" value={draft.agencyId} onChange={(e) => setDraft({ ...draft, agencyId: e.target.value })} className={selectClass}>
+                  {data.agencies.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select aria-label="Language" value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Language, voiceName: '' })} className={selectClass}>
+                {Object.entries(LANGUAGES).map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Voice type" value={draft.voiceGender} onChange={(e) => setDraft({ ...draft, voiceGender: e.target.value as 'female' | 'male' })} className={selectClass}>
+                <option value="female">Female voice</option>
+                <option value="male">Male voice</option>
+              </select>
+              <div className="flex gap-2">
+                <select aria-label="Installed voice" value={draft.voiceName} disabled={matching.length === 0} onChange={(e) => setDraft({ ...draft, voiceName: e.target.value })} className={selectClass}>
+                  <option value="">
+                    {matching.length ? 'Choose a voice' : `No ${LANGUAGES[draft.language]} voice on this computer`}
+                  </option>
+                  {matching.map((v) => (
+                    <option key={v.voiceURI} value={v.name}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="outline" disabled={!matching.some((v) => v.name === draft.voiceName)} onClick={preview}>
+                  Preview
+                </Button>
+              </div>
+              <select aria-label="AI engine" value={draft.engine} onChange={(e) => setDraft({ ...draft, engine: e.target.value as 'local' | 'cloud' })} className={selectClass}>
+                <option value="local">Local AI (none installed yet)</option>
+                <option value="cloud">Cloud AI (none configured yet)</option>
+              </select>
+              <FloatingInput label="Speech rate (0.5 to 2)" type="number" min={0.5} max={2} step={0.1} value={draft.speechRate} onChange={(e) => setDraft({ ...draft, speechRate: Number(e.target.value) })} />
+              <FloatingInput label="Maximum call minutes" type="number" min={1} max={30} value={draft.maxDurationMin} onChange={(e) => setDraft({ ...draft, maxDurationMin: Number(e.target.value) })} />
+            </div>
+            {TEXT_FIELDS.map(([key, label, rows]) => (
+              <label key={key} className="block text-xs font-medium text-text-muted">
+                {label}
+                <textarea
+                  rows={rows}
+                  required={key === 'greeting'}
+                  value={String(draft[key])}
+                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                  className="mt-1 w-full rounded-control border border-border bg-bg-surface p-2.5 text-sm text-text"
+                />
+              </label>
+            ))}
+            <FloatingInput
+              label="Call outcomes, separated by commas"
+              defaultValue={draft.outcomes.join(', ')}
+              onBlur={(e) => setDraft({ ...draft, outcomes: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
+            />
+            <div className="flex gap-2">
+              <Button type="submit" size="sm">
+                Save draft
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete AI agent?"
+        description={`${deleting?.name ?? ''} will be deleted for good.`}
+        confirmLabel="Delete"
+        onConfirm={() => void remove()}
+        onCancel={() => setDeleting(null)}
+      />
+    </div>
+  );
+}

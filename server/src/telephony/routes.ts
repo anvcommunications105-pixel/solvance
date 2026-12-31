@@ -19,6 +19,9 @@ import { CallLifecycleStatus, TelephonyCallRecord } from './types.ts';
 import { resolveVoiceRouteAndIdentity, upsertVoiceCostLedgerEntry } from './voiceRoutingService.ts';
 import { getEffectiveCallingPermissions } from '../utils/dataVisibility.ts';
 import { isAccountAssignedToEmployee, resolveCanonicalRole } from '../services/rbacPolicy.ts';
+import { rejectUsbCallControl, requireVobizSelected } from './usbIvr/routes.ts';
+import { findUsbCall, toClientUsbCall } from './usbIvr/service.ts';
+import { isUsbIvrCall } from './usbIvr/store.ts';
 
 async function serveCallRecording(
   req: AuthedRequest,
@@ -316,6 +319,11 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     const user = mockDb.users.find((u) => u.id === req.user?.sub);
 
     if (action === 'start') {
+      let blocked = true;
+      requireVobizSelected(req, res, () => {
+        blocked = false;
+      });
+      if (blocked) return;
       if (explicitUserAction === false) {
         res.status(403).json({
           error: 'Automatic outgoing calls are disabled. Calls must be initiated explicitly by the user.',
@@ -616,7 +624,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     explicitUserAction: z.boolean().optional(),
   });
 
-  router.post('/calls/dial-account', authenticate, async (req: AuthedRequest, res) => {
+  router.post('/calls/dial-account', authenticate, requireVobizSelected, async (req: AuthedRequest, res) => {
     const parsed = dialAccountSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid account dial request' });
@@ -774,7 +782,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
   router.post('/calls/purge-legacy-stubs', authenticate, requireRole('Super Admin'), (_req, res) => {
     const before = telephonyStore.calls.length;
     telephonyStore.calls = telephonyStore.calls.filter(
-      (c) => Boolean(c.recordingPath) || c.source === 'webrtc' || c.recordingStatus === 'ready',
+      (c) => isUsbIvrCall(c) || Boolean(c.recordingPath) || c.source === 'webrtc' || c.recordingStatus === 'ready',
     );
     const removed = before - telephonyStore.calls.length;
     saveDatabase();
@@ -1054,7 +1062,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     providerRoute: z.enum(['vobiz', 'jiobusiness_sip']).optional(),
   });
 
-  router.post('/calls/outbound', authenticate, async (req: AuthedRequest, res) => {
+  router.post('/calls/outbound', authenticate, requireVobizSelected, async (req: AuthedRequest, res) => {
     const parsed = outboundSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid outbound call request' });
@@ -1242,7 +1250,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
   });
 
   // Answer / Reject incoming call (mock/browser sync)
-  router.post('/calls/:callUuid/answer', authenticate, (req: AuthedRequest, res) => {
+  router.post('/calls/:callUuid/answer', authenticate, rejectUsbCallControl, (req: AuthedRequest, res) => {
     const call = telephonyStore.calls.find((c) => c.callUuid === req.params.callUuid);
     if (!call) {
       res.status(404).json({ error: 'Call not found' });
@@ -1256,7 +1264,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     res.json({ call });
   });
 
-  router.post('/calls/:callUuid/reject', authenticate, async (req: AuthedRequest, res) => {
+  router.post('/calls/:callUuid/reject', authenticate, rejectUsbCallControl, async (req: AuthedRequest, res) => {
     const call = telephonyStore.calls.find((c) => c.callUuid === req.params.callUuid);
     if (!call) {
       res.status(404).json({ error: 'Call not found' });
@@ -1291,20 +1299,20 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     res.json({ call });
   });
 
-  router.post('/calls/:callUuid/hangup', authenticate, async (req, res) => {
+  router.post('/calls/:callUuid/hangup', authenticate, rejectUsbCallControl, async (req, res) => {
     await provider.hangup(String(req.params.callUuid));
     const call = telephonyStore.calls.find((c) => c.callUuid === req.params.callUuid);
     res.json({ call });
   });
 
-  router.post('/calls/:callUuid/hold', authenticate, async (req, res) => {
+  router.post('/calls/:callUuid/hold', authenticate, rejectUsbCallControl, async (req, res) => {
     const onHold = Boolean(req.body.onHold);
     await provider.hold(String(req.params.callUuid), onHold);
     const call = telephonyStore.calls.find((c) => c.callUuid === req.params.callUuid);
     res.json({ call });
   });
 
-  router.post('/calls/:callUuid/transfer', authenticate, async (req: AuthedRequest, res) => {
+  router.post('/calls/:callUuid/transfer', authenticate, rejectUsbCallControl, async (req: AuthedRequest, res) => {
     const schema = z.object({ target: z.string().min(2), mode: z.enum(['blind', 'attended']).default('blind') });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -1371,7 +1379,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     res.json({ call });
   });
 
-  router.post('/calls/:callUuid/dtmf', authenticate, async (req, res) => {
+  router.post('/calls/:callUuid/dtmf', authenticate, rejectUsbCallControl, async (req, res) => {
     const digits = sanitizeString(req.body.digits);
     if (!/^[0-9*#]+$/.test(digits)) {
       res.status(400).json({ error: 'Invalid DTMF digits' });
@@ -1386,14 +1394,16 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     disposition: z.string().min(2),
     notes: z.string().trim().optional().default(''),
     nextActionDate: z.string().optional(),
+    // USB IVR only: the device cannot tell, so the agent states whether the call was answered.
+    answered: z.boolean().optional(),
   });
 
   router.post('/calls/:callUuid/wrapup', authenticate, (req: AuthedRequest, res) => {
     const parsed = wrapupSchema.safeParse(req.body);
     const call = telephonyStore.calls.find(
       (c) => c.callUuid === req.params.callUuid || c.vobizCallUuid === req.params.callUuid,
-    );
-    if (!call) {
+    ) || findUsbCall(String(req.params.callUuid));
+    if (!call || (isUsbIvrCall(call) && !canAccessCallRecord(req.user, call))) {
       res.status(404).json({ error: 'Call not found' });
       return;
     }
@@ -1405,6 +1415,15 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     call.disposition = parsed.data.disposition as TelephonyCallRecord['disposition'];
     call.wrapUpNotes = sanitizeString(parsed.data.notes || '');
     call.nextActionDate = parsed.data.nextActionDate;
+    const usbViewer = isUsbIvrCall(call) ? mockDb.users.find((u) => u.id === req.user?.sub) : undefined;
+    if (isUsbIvrCall(call) && call.status === 'ended' && parsed.data.answered !== undefined) {
+      call.status = parsed.data.answered ? 'completed' : 'missed';
+    }
+    // A simulated call must not change the account, its history or the activity feed.
+    if (call.simulated) {
+      res.json({ call: toClientUsbCall(call, usbViewer) });
+      return;
+    }
 
     const actor = req.user?.name || call.agentName || 'Agent';
     const now = new Date().toISOString();
@@ -1459,12 +1478,13 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
         timestamp: now,
       };
       mockDb.liveActivity.unshift(activity);
-      io.emit('activity:new', activity);
+      if (!isUsbIvrCall(call)) io.emit('activity:new', activity);
     }
-    io.emit('call:updated', call);
+    // Socket.IO broadcasts reach every connected client, so USB call data is only sent over HTTP.
+    if (!isUsbIvrCall(call)) io.emit('call:updated', call);
     saveDatabase();
 
-    res.json({ call });
+    res.json({ call: isUsbIvrCall(call) ? toClientUsbCall(call, usbViewer) : call });
   });
 
   // Call history & live calls (scoped by RBAC)
@@ -1472,9 +1492,19 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     const direction = sanitizeString(req.query.direction);
     const status = sanitizeString(req.query.status);
     const search = sanitizeString(req.query.search).toLowerCase();
+    const providerFilter = sanitizeString(req.query.provider);
+    const from = sanitizeString(req.query.from);
+    const to = sanitizeString(req.query.to);
+    const startMs = /^\d{4}-\d{2}-\d{2}$/.test(from) ? Date.parse(`${from}T00:00:00+05:30`) : -Infinity;
+    const endMs = /^\d{4}-\d{2}-\d{2}$/.test(to) ? Date.parse(`${to}T00:00:00+05:30`) + 86_400_000 : Infinity;
+    const viewer = mockDb.users.find((u) => u.id === req.user?.sub);
 
     const items = telephonyStore.calls.filter((c) => {
       if (!canAccessCallRecord(req.user, c)) return false;
+      if (providerFilter === 'usb_ivr' && !isUsbIvrCall(c)) return false;
+      if (providerFilter === 'vobiz' && isUsbIvrCall(c)) return false;
+      const startedMs = Date.parse(c.startedAt);
+      if (startedMs < startMs || startedMs >= endMs) return false;
       if (direction && direction !== 'all' && c.direction !== direction) return false;
       if (status && status !== 'all' && c.status !== status) return false;
       if (
@@ -1488,7 +1518,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
       return true;
     });
 
-    res.json({ calls: items });
+    res.json({ calls: items.map((c) => (isUsbIvrCall(c) ? toClientUsbCall(c, viewer) : c)) });
   });
 
   // Secure recording playback (real validated VOBIZ/disk recording + HTTP 206 Range seeking)
@@ -1540,9 +1570,11 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
   });
 
   // Supervisor Live Board
-  router.get('/supervisor/live', authenticate, requireRole('Admin', 'Manager'), (_req, res) => {
-    const activeCalls = telephonyStore.calls.filter((c) =>
-      ['initiating', 'ringing', 'in-progress', 'on-hold'].includes(c.status),
+  router.get('/supervisor/live', authenticate, requireRole('Admin', 'Manager'), (req: AuthedRequest, res) => {
+    const activeCalls = telephonyStore.calls.filter(
+      (c) =>
+        ['initiating', 'ringing', 'in-progress', 'on-hold'].includes(c.status) &&
+        (!isUsbIvrCall(c) || canAccessCallRecord(req.user, c)),
     );
     res.json({
       activeCalls,
@@ -2139,6 +2171,10 @@ export function createCallLogsRouter(provider: TelephonyProvider, io: SocketIOSe
     }
     if (!canAccessCallRecord(req.user, call)) {
       res.status(403).json({ error: 'Permission denied' });
+      return;
+    }
+    if (isUsbIvrCall(call)) {
+      res.status(409).json({ error: 'USB IVR calls have no recording.', code: 'USB_IVR_CONTROL_UNSUPPORTED' });
       return;
     }
     call.recordingStatus = 'processing';
