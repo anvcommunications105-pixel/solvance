@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Router } from 'express';
+import { RequestHandler, Router } from 'express';
 import { z } from 'zod';
 import { USB_IVR_CAPABILITIES } from '../../../../shared/usb-ivr/protocol.ts';
 import { mockDb } from '../../data/mockDb.ts';
@@ -7,7 +7,7 @@ import { authenticate, AuthedRequest, requireActiveSubscription } from '../../mi
 import { resolveCanonicalRole } from '../../services/rbacPolicy.ts';
 import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
-import { ChatMessage, isSarvamConfigured, replySentences, SarvamError, speak, transcribe } from './sarvam.ts';
+import { ChatMessage, isSarvamConfigured, replySentences, SarvamError, speak, transcribe, VOICES } from './sarvam.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
 
 const text = (max: number) => z.string().trim().max(max).default('');
@@ -16,6 +16,10 @@ const agentSchema = z.object({
   name: z.string().trim().min(2).max(80),
   language: z.enum(['mr-IN', 'hi-IN', 'en-IN']),
   voiceGender: z.enum(['female', 'male']),
+  voice: z
+    .string()
+    .refine((id) => !id || VOICES.some((v) => v.id === id))
+    .default(''),
   speechRate: z.number().min(0.5).max(2).default(1),
   objective: text(500),
   instructions: text(8000),
@@ -31,6 +35,10 @@ const agentSchema = z.object({
 
 /** 30 seconds of 16 kHz mono WAV, as base64. */
 const MAX_AUDIO_BASE64 = 1_300_000;
+
+const previewSchema = agentSchema
+  .pick({ language: true, voiceGender: true, voice: true, speechRate: true })
+  .extend({ text: z.string().trim().min(1).max(300) });
 
 const talkSchema = z.object({
   /** Left out to hear the greeting. */
@@ -81,6 +89,7 @@ export function createAiAgentsRouter(): Router {
         .map((a) => ({ id: a.id, name: a.agencyName })),
       publishBlocker: PUBLISH_BLOCKER,
       voiceReady: isSarvamConfigured(),
+      voices: VOICES,
     });
   });
 
@@ -123,6 +132,64 @@ export function createAiAgentsRouter(): Router {
     audit(user, 'AI_AGENT_DELETED', aiAgentStore.agents[index]);
     aiAgentStore.agents.splice(index, 1);
     res.json({ ok: true });
+  });
+
+  const requireSarvam: RequestHandler = (_req, res, next) => {
+    res.locals.skipSave = true;
+    if (isSarvamConfigured()) return next();
+    res.status(503).json({ error: 'Add SARVAM_API_KEY in Render to use the AI voice.', code: 'SARVAM_NOT_CONFIGURED' });
+  };
+
+  const describeError = (err: unknown): string => {
+    if (err instanceof SarvamError) return err.message;
+    console.error('[AI agent] Sarvam request failed:', err);
+    return 'Sarvam could not be reached. Try again.';
+  };
+
+  router.post('/preview', requireSarvam, async (req, res) => {
+    const parsed = previewSchema.safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: 'Choose a voice and a text of up to 300 characters' });
+    try {
+      res.json({ audio: await speak(parsed.data.text, parsed.data, AbortSignal.timeout(30_000)) });
+    } catch (err) {
+      res.status(502).json({ error: describeError(err) });
+    }
+  });
+
+  /** Tries each part for real, in Marathi: speaks a sentence, listens to that audio, then answers it. */
+  router.post('/check', requireSarvam, async (_req, res) => {
+    const signal = AbortSignal.timeout(45_000);
+    const agent = {
+      name: 'Solvance', language: 'mr-IN', voiceGender: 'female', speechRate: 1, greeting: 'नमस्कार', objective: '',
+      instructions: '', closing: '', knowledgeBase: '', rules: '', transferRules: '', followUpRules: '',
+    } as unknown as AiVoiceAgent;
+    const sentence = 'नमस्कार, तुम्ही कोण आहात?';
+    const steps: { name: string; ok: boolean; ms: number; detail: string }[] = [];
+    const run = async (name: string, work: () => Promise<string>) => {
+      const startedAt = Date.now();
+      try {
+        const detail = await work();
+        steps.push({ name, ok: Boolean(detail), ms: Date.now() - startedAt, detail: detail || 'No answer came back.' });
+      } catch (err) {
+        steps.push({ name, ok: false, ms: Date.now() - startedAt, detail: describeError(err) });
+      }
+    };
+    let audio = '';
+    await run('Marathi voice', async () => {
+      audio = await speak(sentence, agent, signal);
+      return `Said: ${sentence}`;
+    });
+    await run('Speech recognition', async () => {
+      if (!audio) return '';
+      const heard = await transcribe(Buffer.from(audio, 'base64'), 'mr-IN', signal, 'mpeg');
+      return heard && `Heard: ${heard}`;
+    });
+    await run('Conversation', async () => {
+      const reply: string[] = [];
+      for await (const part of replySentences(agent, [{ role: 'user', content: sentence }], signal)) reply.push(part);
+      return reply.length ? `Answered: ${reply.join(' ')}` : '';
+    });
+    res.json({ steps });
   });
 
   /**

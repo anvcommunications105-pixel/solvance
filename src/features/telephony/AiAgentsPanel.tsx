@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
+import { AiVoiceChecks } from './AiVoiceChecks';
 import { TalkToAgent } from './TalkToAgent';
 
 type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
@@ -11,6 +12,7 @@ interface AgentConfig {
   name: string;
   language: Language;
   voiceGender: 'female' | 'male';
+  voice?: string;
   speechRate: number;
   objective: string;
   instructions: string;
@@ -34,7 +36,14 @@ interface AgentsResponse {
   agencies: { id: string; name: string }[];
   publishBlocker: string;
   voiceReady: boolean;
+  voices: { id: string; label: string; language: Language; gender: 'female' | 'male' }[];
 }
+
+const SAMPLE_TEXT: Record<Language, string> = {
+  'mr-IN': 'नमस्कार, मी स्वयंचलित सहाय्यक बोलत आहे.',
+  'hi-IN': 'नमस्ते, मैं स्वचालित सहायक बोल रहा हूँ।',
+  'en-IN': 'Hello, this is an automated assistant.',
+};
 
 const LANGUAGES: Record<Language, string> = { 'mr-IN': 'Marathi', 'hi-IN': 'Hindi', 'en-IN': 'English' };
 
@@ -74,6 +83,9 @@ export function AiAgentsPanel() {
   const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [talking, setTalking] = useState<Agent | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const player = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => player.current?.pause(), []);
 
   const load = useCallback(async () => {
     try {
@@ -108,6 +120,34 @@ export function AiAgentsPanel() {
       addToast({ title: 'AI agent not deleted', description: (err as Error).message, variant: 'error' });
     } finally {
       setDeleting(null);
+    }
+  };
+
+  const voicesFor = (language: Language) => data?.voices.filter((v) => v.language === language) ?? [];
+  const chosenVoice = (a: AgentConfig) =>
+    voicesFor(a.language).find((v) => v.id === a.voice) ?? voicesFor(a.language).find((v) => v.gender === a.voiceGender);
+
+  const preview = async () => {
+    if (!draft) return;
+    setPreviewing(true);
+    try {
+      const { audio } = await apiFetch<{ audio: string }>('/ai-agents/preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          language: draft.language,
+          voiceGender: draft.voiceGender,
+          voice: chosenVoice(draft)?.id ?? '',
+          speechRate: draft.speechRate,
+          text: draft.greeting.trim().slice(0, 300) || SAMPLE_TEXT[draft.language],
+        }),
+      });
+      player.current?.pause();
+      player.current = new Audio(`data:audio/mpeg;base64,${audio}`);
+      await player.current.play();
+    } catch (err) {
+      addToast({ title: 'Voice preview did not play', description: (err as Error).message, variant: 'error' });
+    } finally {
+      setPreviewing(false);
     }
   };
 
@@ -146,7 +186,7 @@ export function AiAgentsPanel() {
               <div>
                 <p className="text-sm font-semibold text-text">{a.name}</p>
                 <p className="text-text-muted">
-                  {LANGUAGES[a.language]} • {a.voiceGender} • up to {a.maxDurationMin} min • saved by {a.updatedBy}
+                  {LANGUAGES[a.language]} • {chosenVoice(a)?.label ?? a.voiceGender} • up to {a.maxDurationMin} min • saved by {a.updatedBy}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -171,6 +211,8 @@ export function AiAgentsPanel() {
 
       {talking && <TalkToAgent key={talking.id} agent={talking} onClose={() => setTalking(null)} />}
 
+      {data && <AiVoiceChecks voiceReady={data.voiceReady} />}
+
       {draft && (
         <Card className="p-4">
           <form onSubmit={(e) => void save(e)} className="space-y-4">
@@ -186,17 +228,33 @@ export function AiAgentsPanel() {
                   ))}
                 </select>
               )}
-              <select aria-label="Language" value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Language })} className={selectClass}>
+              <select aria-label="Language" value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Language, voice: '' })} className={selectClass}>
                 {Object.entries(LANGUAGES).map(([code, label]) => (
                   <option key={code} value={code}>
                     {label}
                   </option>
                 ))}
               </select>
-              <select aria-label="Voice type" value={draft.voiceGender} onChange={(e) => setDraft({ ...draft, voiceGender: e.target.value as 'female' | 'male' })} className={selectClass}>
-                <option value="female">Female voice</option>
-                <option value="male">Male voice</option>
-              </select>
+              <div className="flex gap-2">
+                <select
+                  aria-label="Voice"
+                  value={chosenVoice(draft)?.id ?? ''}
+                  onChange={(e) => {
+                    const next = data?.voices.find((v) => v.id === e.target.value);
+                    if (next) setDraft({ ...draft, voice: next.id, voiceGender: next.gender });
+                  }}
+                  className={selectClass}
+                >
+                  {voicesFor(draft.language).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} ({v.gender})
+                    </option>
+                  ))}
+                </select>
+                <Button variant="outline" disabled={!data?.voiceReady || previewing} onClick={() => void preview()}>
+                  {previewing ? 'Loading' : 'Preview'}
+                </Button>
+              </div>
               <FloatingInput label="Speech rate (0.5 to 2)" type="number" min={0.5} max={2} step={0.1} value={draft.speechRate} onChange={(e) => setDraft({ ...draft, speechRate: Number(e.target.value) })} />
               <FloatingInput label="Maximum call minutes" type="number" min={1} max={30} value={draft.maxDurationMin} onChange={(e) => setDraft({ ...draft, maxDurationMin: Number(e.target.value) })} />
             </div>

@@ -4,6 +4,8 @@ export interface AiVoiceAgent {
   name: string;
   language: 'mr-IN' | 'hi-IN' | 'en-IN';
   voiceGender: 'female' | 'male';
+  /** A Sarvam voice id. Empty or missing means the default for the language and gender. */
+  voice?: string;
   speechRate: number;
   objective: string;
   instructions: string;

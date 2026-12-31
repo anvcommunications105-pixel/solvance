@@ -15,6 +15,8 @@ The server refuses to publish agents for calls. A laptop microphone next to a sp
 2. On this computer, add it after `SARVAM_API_KEY=` in `.env` and restart the server. For the live site, add `SARVAM_API_KEY` in Render under Environment.
 3. In Solvance, open Telephony Settings, then AI Voice Agents. Choose **Talk** on an agent, then **Start talking**.
 
+**Preview** in the agent form plays the chosen voice. **Check AI engine** makes one real request to each Sarvam part and shows which ones work. **Test microphone** records and plays back 4 seconds. It tests the computer, not phone call audio.
+
 You can choose which audio input the agent hears from and which output it speaks to. Talking while the agent speaks interrupts it. The conversation is not saved.
 
 | Step | Sarvam model |
@@ -48,6 +50,8 @@ This is a small machine for running speech recognition, a language model and spe
 For each one, check the licence, Marathi, Hindi and English quality on real phone audio, and the delay on this computer.
 
 ## Hardware that would unblock this
+
+The current device has two phone sockets, TEL1 and TEL2 (RJ11). They have not been tested. Plug in an ordinary landline phone and check for a dial tone, outgoing calls, ringing and sound both ways. If that works, an FXO gateway could carry call audio between the socket and the AI. Never connect these sockets to a computer's microphone, headphone or network port: phone lines can carry high voltage.
 
 One of these is needed:
 

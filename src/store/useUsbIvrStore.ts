@@ -4,6 +4,7 @@ import { ApiError, apiFetch } from '@/services/api';
 import {
   choosePort,
   findAllowedPort,
+  isConnectedInAnotherTab,
   onDevicePlugged,
   openConnection,
   SerialConnection,
@@ -86,6 +87,8 @@ interface UsbIvrState {
 
 const POLL_MS = 20_000;
 const MAX_QUEUE = 500;
+/** The device this browser was connected to, so that a page reload can connect again by itself. */
+const LAST_DEVICE_KEY = 'solvance-usb-ivr-device';
 
 interface QueuedLine {
   clientEventId: string;
@@ -102,6 +105,7 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let stopPlugListener: (() => void) | null = null;
 let currentUuid: string | null = null;
+let autoConnectTried = false;
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
@@ -231,10 +235,23 @@ export const useUsbIvrStore = create<UsbIvrState>((set, get) => {
         },
       });
       set({ connection: 'connected' });
+      localStorage.setItem(LAST_DEVICE_KEY, deviceId);
     } catch (err) {
       await endSession();
       set({ error: message(err, 'Could not connect to the device') });
     }
+  };
+
+  /** Runs once per page load, only for a device the user connected before and did not disconnect. */
+  const autoConnect = async () => {
+    const deviceId = localStorage.getItem(LAST_DEVICE_KEY);
+    const known = get().overview?.devices.some((d) => d.id === deviceId && d.active);
+    if (autoConnectTried || !deviceId || !known || get().provider !== 'usb_ivr') return;
+    autoConnectTried = true;
+    // Starting a session here would end the one in the other tab.
+    if (await isConnectedInAnotherTab()) return;
+    const port = await findAllowedPort();
+    if (port && get().connection === 'disconnected') await attach(deviceId, port);
   };
 
   return {
@@ -251,11 +268,12 @@ export const useUsbIvrStore = create<UsbIvrState>((set, get) => {
     loadOverview: async () => {
       const overview = await apiFetch<Overview>('/usb-ivr/overview');
       set({ overview, provider: overview.provider });
+      void autoConnect().catch(() => undefined);
     },
 
     selectProvider: async (provider) => {
       if (provider === get().provider) return;
-      if (provider === 'vobiz') await endSession();
+      if (provider === 'vobiz') await get().disconnect();
       try {
         await apiFetch('/usb-ivr/provider', { method: 'PUT', body: JSON.stringify({ provider }) });
         set({ provider, error: null });
@@ -289,7 +307,10 @@ export const useUsbIvrStore = create<UsbIvrState>((set, get) => {
       receive(raw, status ? 'status' : raw.startsWith('INUM:') ? 'incoming' : 'record', status);
     },
 
-    disconnect: endSession,
+    disconnect: async () => {
+      localStorage.removeItem(LAST_DEVICE_KEY);
+      await endSession();
+    },
 
     linkAccount: async (accountId) => {
       const view = get().current;
@@ -303,6 +324,7 @@ export const useUsbIvrStore = create<UsbIvrState>((set, get) => {
 
     reset: async () => {
       await stopResources();
+      autoConnectTried = false;
       set({ overview: null, provider: 'vobiz', activity: [], error: null });
     },
   };
