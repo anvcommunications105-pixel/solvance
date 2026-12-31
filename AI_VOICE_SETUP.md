@@ -4,7 +4,7 @@
 
 | Part | Status |
 |---|---|
-| Talking to an AI agent in the browser, through Sarvam | Built. Automated tests pass with Sarvam's answers replaced. Not yet tested with a real Sarvam key |
+| Talking to an AI agent in the browser, through Sarvam | Works on a local server with real Sarvam, 31 December 2026. A full Marathi conversation with an interruption was tested in the browser with synthetic customer speech, and one turn each in Hindi and English on the server. Not yet tested with a real microphone or on the live site |
 | AI answering or making calls on the SIM device | Blocked. The device gives the computer no call audio |
 
 The server refuses to publish agents for calls. A laptop microphone next to a speaker is not an accepted substitute.

@@ -10,7 +10,7 @@ USB IVR (physical SIM) and AI voice, 31 December 2026. See also [HARDWARE_TEST_R
 - One user at a time per device; agencies cannot see each other's devices, calls or customers
 - Provider choice per user. While USB IVR is selected, every Vobiz call route is refused
 - AI agent drafts
-- Talking to an AI agent in the browser through Sarvam, with interruption. Tests replace Sarvam's answers; a real conversation is pending
+- Talking to an AI agent in the browser through Sarvam, with interruption. Tested with real Sarvam on a local server, using synthetic customer speech. Real microphone and live site pending
 
 ## Tested with the real device on the live site
 
@@ -44,8 +44,8 @@ Windows connector, AI phone calls, AI campaigns, live AI dashboard, human takeov
 | Manual two-way audio | BLOCKED: no audio interface |
 | AI hears the caller | BLOCKED: no audio interface |
 | Caller hears the AI | BLOCKED: no audio interface |
-| Marathi, Hindi and English conversation | On calls: BLOCKED, no audio interface. In the browser: built, real test pending |
-| Call interruption | On calls: BLOCKED, no audio interface. In the browser: built, real test pending |
+| Marathi, Hindi and English conversation | On calls: BLOCKED, no audio interface. In the browser: PASS on a local server with real Sarvam and synthetic customer speech |
+| Call interruption | On calls: BLOCKED, no audio interface. In the browser: PASS on a local server with real Sarvam and synthetic customer speech |
 | Hang-up | BLOCKED: no command |
 | Human takeover | BLOCKED: no audio interface |
 | Call history saved | PASS with simulated device messages in tests. Real call pending |
