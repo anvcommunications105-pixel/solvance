@@ -9,7 +9,8 @@ USB IVR (physical SIM) and AI voice, 31 December 2026. See also [HARDWARE_TEST_R
 - Device registration, assignment to agents and teams, deactivation, activity log
 - One user at a time per device; agencies cannot see each other's devices, calls or customers
 - Provider choice per user. While USB IVR is selected, every Vobiz call route is refused
-- AI agent drafts
+- AI agent drafts, choice of 14 Sarvam voices with preview, and a real check of each AI part
+- Connecting to the USB device again after a page reload. Not yet confirmed with the real device
 - Talking to an AI agent in the browser through Sarvam, with interruption. Tested with real Sarvam on a local server, using synthetic customer speech. Real microphone and live site pending
 
 ## Tested with the real device on the live site

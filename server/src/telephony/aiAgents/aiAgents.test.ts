@@ -139,4 +139,26 @@ describe('AI voice agent configuration', () => {
     expect(events[0].error).toContain('credit is used up');
     expect(JSON.stringify(events)).not.toContain('secret detail');
   });
+
+  it('speaks with the chosen voice and falls back to the default for the language', async () => {
+    const calls = stubSarvam(() => Response.json({ audios: ['mp3'] }));
+    const preview = (data: object) => api('admin1', 'POST', '/preview', { language: 'mr-IN', voiceGender: 'male', text: 'नमस्कार', ...data });
+    expect((await preview({ voice: 'soham_mr_narration' })).body).toEqual({ audio: 'mp3' });
+    expect((await preview({})).status).toBe(200);
+    // A Marathi voice left over after the language was changed to Hindi.
+    expect((await preview({ language: 'hi-IN', voice: 'soham_mr_narration' })).status).toBe(200);
+    expect(calls.map((c) => c.body.speaker)).toEqual(['soham_mr_narration', 'nilesh_mr_conversation', 'shubh_hi_customer']);
+    expect((await preview({ voice: 'unknown' })).status).toBe(400);
+    expect((await api('emp1', 'POST', '/preview', { text: 'x' })).status).toBe(403);
+  });
+
+  it('reports each engine part honestly when one fails', async () => {
+    stubSarvam((path) => {
+      if (path === '/text-to-speech') return Response.json({ audios: ['bXAz'] });
+      if (path === '/speech-to-text') return new Response('', { status: 500 });
+      return new Response('data: {"choices":[{"delta":{"content":"नमस्कार"}}]}\n\ndata: [DONE]\n\n');
+    });
+    const { body: result } = await api('admin1', 'POST', '/check');
+    expect(result.steps.map((s: { ok: boolean }) => s.ok)).toEqual([true, false, true]);
+  });
 });

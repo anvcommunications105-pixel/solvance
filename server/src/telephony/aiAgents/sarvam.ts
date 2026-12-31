@@ -7,11 +7,44 @@ export interface ChatMessage {
 
 export class SarvamError extends Error {}
 
-const VOICES: Record<AiVoiceAgent['language'], Record<AiVoiceAgent['voiceGender'], string>> = {
-  'mr-IN': { female: 'ishita_mr_conversational', male: 'nilesh_mr_conversation' },
-  'hi-IN': { female: 'ritu_hi_customer', male: 'shubh_hi_customer' },
-  'en-IN': { female: 'simran_en_customer', male: 'dev_en_conversational' },
-};
+export interface Voice {
+  id: string;
+  label: string;
+  language: AiVoiceAgent['language'];
+  gender: AiVoiceAgent['voiceGender'];
+}
+
+const voice = (id: string, label: string, language: Voice['language'], gender: Voice['gender']): Voice => ({ id, label, language, gender });
+
+/** Each voice was checked against the live API. The first of a language and gender is its default. */
+export const VOICES: Voice[] = [
+  voice('ishita_mr_conversational', 'Ishita, conversation', 'mr-IN', 'female'),
+  voice('ritu_mr_insurance', 'Ritu, insurance', 'mr-IN', 'female'),
+  voice('neha_mr_narration', 'Neha, narration', 'mr-IN', 'female'),
+  voice('nilesh_mr_conversation', 'Nilesh, conversation', 'mr-IN', 'male'),
+  voice('soham_mr_narration', 'Soham, narration', 'mr-IN', 'male'),
+  voice('ritu_hi_customer', 'Ritu, customer service', 'hi-IN', 'female'),
+  voice('priya_hi_recovery', 'Priya, recovery', 'hi-IN', 'female'),
+  voice('simran_hi_recovery', 'Simran, recovery', 'hi-IN', 'female'),
+  voice('shubh_hi_customer', 'Shubh, customer service', 'hi-IN', 'male'),
+  voice('ratan_hi_recovery', 'Ratan, recovery', 'hi-IN', 'male'),
+  voice('simran_en_customer', 'Simran, customer service', 'en-IN', 'female'),
+  voice('sanchita_en_recovery', 'Sanchita, recovery', 'en-IN', 'female'),
+  voice('dev_en_conversational', 'Dev, conversation', 'en-IN', 'male'),
+  voice('shubh_en_recovery', 'Shubh, recovery', 'en-IN', 'male'),
+];
+
+type VoiceSettings = Pick<AiVoiceAgent, 'language' | 'voiceGender' | 'voice' | 'speechRate'>;
+
+export function resolveVoice(settings: VoiceSettings): Voice {
+  const sameLanguage = VOICES.filter((v) => v.language === settings.language);
+  return (
+    sameLanguage.find((v) => v.id === settings.voice) ??
+    sameLanguage.find((v) => v.gender === settings.voiceGender) ??
+    sameLanguage[0]
+  );
+}
+
 const LANGUAGE_NAMES = { 'mr-IN': 'Marathi', 'hi-IN': 'Hindi', 'en-IN': 'Indian English' };
 
 /** Ends of spoken sentences, including the Devanagari danda. */
@@ -41,9 +74,14 @@ async function call(path: string, body: FormData | object, signal: AbortSignal):
   throw new SarvamError(`Sarvam returned an error (${res.status}). Try again.`);
 }
 
-export async function transcribe(wav: Buffer, language: string, signal: AbortSignal): Promise<string> {
+export async function transcribe(
+  audio: Buffer,
+  language: string,
+  signal: AbortSignal,
+  format: 'wav' | 'mpeg' = 'wav',
+): Promise<string> {
   const form = new FormData();
-  form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
+  form.append('file', new Blob([new Uint8Array(audio)], { type: `audio/${format}` }), format === 'wav' ? 'speech.wav' : 'speech.mp3');
   form.append('model', 'saaras:v4');
   form.append('mode', 'codemix');
   form.append('language_code', language);
@@ -52,13 +90,13 @@ export async function transcribe(wav: Buffer, language: string, signal: AbortSig
 }
 
 /** Returns base64 MP3. */
-export async function speak(text: string, agent: AiVoiceAgent, signal: AbortSignal): Promise<string> {
+export async function speak(text: string, agent: VoiceSettings, signal: AbortSignal): Promise<string> {
   const res = await call(
     '/text-to-speech',
     {
       text,
       language_code: agent.language,
-      speaker: VOICES[agent.language][agent.voiceGender],
+      speaker: resolveVoice(agent).id,
       model: 'bulbul:v4-flash',
       pace: agent.speechRate,
       enable_preprocessing: true,

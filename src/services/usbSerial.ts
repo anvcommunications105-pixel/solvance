@@ -126,6 +126,11 @@ export async function openConnection(
 }
 
 /** Holds a cross-tab lock so that two Solvance tabs cannot both control the device. */
+export async function isConnectedInAnotherTab(): Promise<boolean> {
+  const state = await navigator.locks?.query();
+  return Boolean(state?.held?.some((l) => l.name === LOCK_NAME));
+}
+
 async function acquireTabLock(): Promise<() => void> {
   if (!navigator.locks) return () => undefined;
   return new Promise((resolve, reject) => {
