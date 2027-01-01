@@ -7,6 +7,8 @@ import { authenticate, AuthedRequest, requireActiveSubscription } from '../../mi
 import { resolveCanonicalRole } from '../../services/rbacPolicy.ts';
 import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
+import { requireVobizSelected } from '../usbIvr/routes.ts';
+import { AiCallError, AiCalls } from './calls.ts';
 import { ChatMessage, isSarvamConfigured, replySentences, SarvamError, speak, transcribe, VOICES } from './sarvam.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
 
@@ -49,13 +51,16 @@ const talkSchema = z.object({
     .default([]),
 });
 
-/**
- * Live calls need audio in both directions. The USB IVR does not provide it,
- * so agents can be prepared and tested by voice in the browser, but not published.
- */
-const PUBLISH_BLOCKER = `AI agents cannot take SIM calls by themselves yet. ${USB_IVR_CAPABILITIES.aiVoiceAgent.reason}`;
+const callSchema = z.object({
+  phone: z.string().trim().min(8).max(20),
+  /** Automated calls need the agreement of the person who is called. */
+  consentConfirmed: z.literal(true),
+});
 
-export function createAiAgentsRouter(): Router {
+/** SIM calls need audio in both directions, which the USB IVR does not provide. Vobiz calls are placed one at a time. */
+const PUBLISH_BLOCKER = `AI agents cannot make or take calls on the SIM device yet. ${USB_IVR_CAPABILITIES.aiVoiceAgent.reason}`;
+
+export function createAiAgentsRouter(calls: AiCalls): Router {
   const router = Router();
   router.use(authenticate, requireActiveSubscription, (req: AuthedRequest, res, next) => {
     const user = mockDb.users.find((u) => u.id === req.user?.sub);
@@ -90,6 +95,7 @@ export function createAiAgentsRouter(): Router {
       publishBlocker: PUBLISH_BLOCKER,
       voiceReady: isSarvamConfigured(),
       voices: VOICES,
+      callerId: calls.callerIdFor(user),
     });
   });
 
@@ -248,6 +254,49 @@ export function createAiAgentsRouter(): Router {
       });
     }
     res.end();
+  });
+
+  /** Places a real, paid phone call. */
+  router.post('/:id/call', requireVobizSelected, async (req, res) => {
+    const user = res.locals.user as User;
+    const agent = aiAgentStore.agents.find((a) => a.id === req.params.id && canAccess(user, a));
+    if (!agent) return void res.status(404).json({ error: 'AI agent not found' });
+    const parsed = callSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return void res.status(400).json({ error: 'Enter a phone number and confirm that the person agreed to an automated call' });
+    }
+    if (!isSarvamConfigured()) {
+      return void res.status(503).json({ error: 'Add SARVAM_API_KEY in Render to use the AI voice.', code: 'SARVAM_NOT_CONFIGURED' });
+    }
+    try {
+      res.status(201).json({ call: await calls.start(agent, user, parsed.data.phone) });
+    } catch (err) {
+      if (err instanceof AiCallError) return void res.status(err.status).json({ error: err.message, code: err.code });
+      console.error('[AI call] could not start:', err);
+      res.status(500).json({ error: 'The call could not be started. Try again.' });
+    }
+  });
+
+  router.get('/calls', (_req, res) => {
+    const user = res.locals.user as User;
+    const own = aiAgentStore.calls.filter((c) => user.role === 'Super Admin' || c.agencyId === user.agencyId);
+    res.json({ calls: own.slice(0, 20) });
+  });
+
+  const findCall = (user: User, id: string) =>
+    aiAgentStore.calls.find((c) => c.id === id && (user.role === 'Super Admin' || c.agencyId === user.agencyId));
+
+  router.get('/calls/:callId', (req, res) => {
+    const call = findCall(res.locals.user as User, req.params.callId);
+    if (!call) return void res.status(404).json({ error: 'AI call not found' });
+    res.json({ call });
+  });
+
+  router.post('/calls/:callId/end', async (req, res) => {
+    const call = findCall(res.locals.user as User, req.params.callId);
+    if (!call) return void res.status(404).json({ error: 'AI call not found' });
+    await calls.end(call.id);
+    res.json({ call });
   });
 
   router.post('/:id/publish', (_req, res) => {

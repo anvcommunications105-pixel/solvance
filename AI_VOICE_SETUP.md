@@ -5,9 +5,10 @@
 | Part | Status |
 |---|---|
 | Talking to an AI agent in the browser, through Sarvam | Works on a local server with real Sarvam, 31 December 2026. A full Marathi conversation with an interruption was tested in the browser with synthetic customer speech, and one turn each in Hindi and English on the server. Not yet tested with a real microphone or on the live site |
+| AI phone calls through Vobiz | Built. Tested with a simulated phone line and real Sarvam. No real phone call has been made yet, and it is not known if audio streaming is on for the Vobiz account |
 | AI answering or making calls on the SIM device | Blocked. The device gives the computer no call audio |
 
-The server refuses to publish agents for calls. A laptop microphone next to a speaker is not an accepted substitute.
+The server refuses to publish agents for the SIM device. A laptop microphone next to a speaker is not an accepted substitute.
 
 ## Talking to an agent
 
@@ -26,6 +27,22 @@ You can choose which audio input the agent hears from and which output it speaks
 | Text to speech | `bulbul:v4-flash` |
 
 Each conversation uses Sarvam credit. `python sarvam_hello.py` makes one small call to check the key.
+
+## Calling with an agent
+
+1. In the softphone, select **Vobiz**. AI calls are refused while USB IVR is selected.
+2. In Telephony Settings, AI Voice Agents, choose **Call with AI**, enter the number and confirm that the person agreed to an automated call.
+3. Follow the call live. **End call** hangs up.
+
+The server needs `PUBLIC_BASE_URL` with the https address of the site, the Vobiz settings and `SARVAM_API_KEY`.
+
+- The agent always says first that it is an automated assistant, and confirms who it is speaking to before naming the reason for the call.
+- One AI call runs at a time. The do-not-call list, calling hours and wallet limits apply. Numbers on the test allow-list may be called at any hour.
+- A customer who opts out is added to the do-not-call list.
+- The call is not recorded. Its text and summary are saved for admins of the agency. The call audio, the customer's name and the text go to Sarvam.
+- The agent cannot transfer a call to a person yet.
+
+If a call is answered but stays silent and ends after about 10 seconds, ask Vobiz if audio streaming is enabled for the account.
 
 ## The test computer
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockDb } from '../../data/mockDb';
 import { JWT_SECRET } from '../../middleware/auth';
 import type { Role, User } from '../../types';
+import type { AiCalls } from './calls';
 import { createAiAgentsRouter } from './routes';
 import { aiAgentStore } from './store';
 
@@ -37,7 +38,7 @@ describe('AI voice agent configuration', () => {
     aiAgentStore.agents = [];
     const app = express();
     app.use(express.json());
-    app.use('/ai', createAiAgentsRouter());
+    app.use('/ai', createAiAgentsRouter({ callerIdFor: () => null } as unknown as AiCalls));
     server = app.listen(0);
   });
   afterEach(() => {

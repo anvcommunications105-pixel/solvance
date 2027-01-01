@@ -1,6 +1,6 @@
 import { refreshAccessToken } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
-import { audioLevel, encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from './voiceTurn';
+import { audioLevel, encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from '../../shared/voice/voiceTurn';
 
 export type ConversationState = 'listening' | 'thinking' | 'speaking';
 export interface ConversationLine {

@@ -464,7 +464,10 @@ export function CallLogPage() {
                         {c.accountNumber || (c.direction === 'inbound' ? c.from : c.to)}
                       </p>
                     </td>
-                    <td className="py-3 pr-3">{c.agentName || '-'}</td>
+                    <td className="py-3 pr-3">
+                      {c.agentName || '-'}
+                      {c.aiNotes && <p className="max-w-xs text-[11px] text-text-muted">{c.aiNotes}</p>}
+                    </td>
                     <td className="py-3 pr-3">
                       <Badge
                         variant={

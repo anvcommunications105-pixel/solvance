@@ -109,6 +109,8 @@ export interface TelephonyCallRecord {
   aiVoiceCostInr?: number | null;
   transferCostInr?: number | null;
   costSource?: 'provider_actual' | 'estimate' | 'unavailable';
+  /** An AI phone call. These are never recorded. */
+  aiCall?: boolean;
   usbDeviceId?: string;
   usbEventId?: string;
   /** Clock value reported by the USB device. What moment it marks is undocumented. */

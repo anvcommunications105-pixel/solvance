@@ -7,7 +7,7 @@ import { mockDb } from './mockDb.ts';
 import { DEFAULT_ROLE_DIAL_POLICY, telephonyStore } from '../telephony/store.ts';
 import { generateDefaultSubscriptionPlans } from './seedGenerator.ts';
 import { applyUsbIvrSnapshot, PersistedUsbIvr, snapshotUsbIvr } from '../telephony/usbIvr/store.ts';
-import { AiVoiceAgent, aiAgentStore } from '../telephony/aiAgents/store.ts';
+import { AiCallRecord, AiVoiceAgent, aiAgentStore } from '../telephony/aiAgents/store.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,6 +26,7 @@ export interface PersistedDatabase {
   /** Added with USB IVR support; absent in older snapshots. */
   usbIvr?: PersistedUsbIvr;
   aiAgents?: AiVoiceAgent[];
+  aiCalls?: AiCallRecord[];
   preserved: {
     agencies?: typeof mockDb.agencies;
     assignedNumbers?: typeof mockDb.assignedNumbers;
@@ -110,6 +111,7 @@ export function snapshotDatabase(): PersistedDatabase {
     updatedAt: new Date().toISOString(),
     usbIvr: snapshotUsbIvr(),
     aiAgents: aiAgentStore.agents,
+    aiCalls: aiAgentStore.calls,
     preserved: {
       agencies: mockDb.agencies,
       assignedNumbers: mockDb.assignedNumbers,
@@ -418,6 +420,10 @@ export function applySnapshotToMemory(db: PersistedDatabase): void {
 
   applyUsbIvrSnapshot(db.usbIvr);
   aiAgentStore.agents = Array.isArray(db.aiAgents) ? db.aiAgents : [];
+  // A call that was running when the server stopped has lost its audio.
+  aiAgentStore.calls = (Array.isArray(db.aiCalls) ? db.aiCalls : []).map((c) =>
+    c.status === 'ended' ? c : { ...c, status: 'ended', endReason: 'server_restarted' },
+  );
   mockDb.agencies = Array.isArray(db.preserved.agencies) ? db.preserved.agencies : [];
   if (mockDb.agencies.length > 0) {
     knownNonZeroAgencies = true;

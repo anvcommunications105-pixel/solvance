@@ -39,6 +39,8 @@ export interface PlaceCallInput {
   agentId?: string;
   agentName?: string;
   campaign?: string;
+  /** The provider ends the call after this many seconds. */
+  timeLimitSec?: number;
 }
 
 export interface AccountBalanceDetails {
@@ -186,6 +188,7 @@ export class VobizProvider implements TelephonyProvider {
           hangup_method: 'POST',
           ...(input.ringUrl ? { ring_url: input.ringUrl, ring_method: 'POST' } : {}),
           ...(input.fallbackUrl ? { fallback_url: input.fallbackUrl, fallback_method: 'POST' } : {}),
+          ...(input.timeLimitSec ? { time_limit: input.timeLimitSec } : {}),
         }),
       },
     );
@@ -251,7 +254,7 @@ export class VobizProvider implements TelephonyProvider {
         call.durationSeconds = talkSec;
         call.billsec = talkSec;
         call.status = 'completed';
-        if (talkSec > 0 && telephonyStore.compliance.recordingEnabled && call.recordingStatus !== 'ready' && call.recordingStatus !== 'invalid') {
+        if (talkSec > 0 && telephonyStore.compliance.recordingEnabled && !call.aiCall && call.recordingStatus !== 'ready' && call.recordingStatus !== 'invalid') {
           call.recordingStatus = 'processing';
         }
       } else {

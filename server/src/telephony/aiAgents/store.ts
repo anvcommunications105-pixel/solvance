@@ -22,4 +22,23 @@ export interface AiVoiceAgent {
   updatedBy: string;
 }
 
-export const aiAgentStore = { agents: [] as AiVoiceAgent[] };
+/** An AI phone call. Transcripts stay here: telephony call records are broadcast to every signed-in browser. */
+export interface AiCallRecord {
+  id: string;
+  agencyId: string;
+  agentId: string;
+  agentName: string;
+  callUuid: string;
+  maskedTo: string;
+  startedBy: string;
+  startedAt: string;
+  answeredAt?: string;
+  endedAt?: string;
+  status: 'dialing' | 'talking' | 'ended';
+  endReason?: string;
+  transcript: { role: 'user' | 'assistant'; content: string; at: string }[];
+  summary?: string;
+  outcome?: string | null;
+}
+
+export const aiAgentStore = { agents: [] as AiVoiceAgent[], calls: [] as AiCallRecord[] };

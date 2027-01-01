@@ -13,6 +13,8 @@ import {
 import { useUIStore } from './useUIStore';
 
 export interface TelephonyCall {
+  /** Summary of an AI call, for people who may open it. */
+  aiNotes?: string;
   id: string;
   callUuid: string;
   internalCallId?: string;

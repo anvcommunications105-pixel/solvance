@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from './voiceTurn';
+import { encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from '../../shared/voice/voiceTurn';
 
 const CHUNK = 1024;
 const chunks = (seconds: number, level: number) =>
