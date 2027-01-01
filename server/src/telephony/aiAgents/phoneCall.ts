@@ -1,12 +1,12 @@
 import { encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from '../../../../shared/voice/voiceTurn.ts';
-import { ChatMessage, replySentences, speakForPhone, transcribe } from './sarvam.ts';
+import { ChatMessage, PHONE_SAMPLE_RATE, replySentences, speakForPhone, transcribe } from './sarvam.ts';
 import type { AiVoiceAgent } from './store.ts';
 
-const OUT_RATE = 8000;
+const OUT_RATE = PHONE_SAMPLE_RATE;
 const OUT_BYTES_PER_MS = (OUT_RATE * 2) / 1000;
 const OUT_CHUNK_BYTES = 20 * OUT_BYTES_PER_MS;
 /** Phone lines are quieter than a laptop microphone and carry little of the agent's own voice. */
-const PHONE_SPEECH = { speechLevel: 0.008, strictFactor: 2 };
+const PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3 };
 const IDLE_MS = 10_000;
 const END_MARK = /\[END\]/gi;
 /** Vobiz does not promise to confirm playback, so the audio counts as played this long after it should have ended. */

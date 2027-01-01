@@ -146,8 +146,8 @@ describe('AI phone calls through Vobiz', () => {
     expect(telephonyStore.calls[0]).toMatchObject({ status: 'in-progress', aiCall: true, legType: 'outbound_ai' });
     await until(() => expect(phone.received.filter((m) => m.event === 'checkpoint')).toHaveLength(2));
     const audio = phone.received.find((m) => m.event === 'playAudio');
-    expect(audio).toMatchObject({ streamId: 's1', media: { contentType: 'audio/x-l16', sampleRate: 8000 } });
-    expect(Buffer.from(audio.media.payload, 'base64')).toHaveLength(320);
+    expect(audio).toMatchObject({ streamId: 's1', media: { contentType: 'audio/x-l16', sampleRate: 16000 } });
+    expect(Buffer.from(audio.media.payload, 'base64')).toHaveLength(640);
 
     await new Promise((r) => setTimeout(r, 50));
     phone.speak();
@@ -169,7 +169,7 @@ describe('AI phone calls through Vobiz', () => {
     phone.confirmPlayback = false;
     phone.speak();
     await until(() => expect(call.transcript).toHaveLength(5));
-    phone.media(12000, 500);
+    phone.media(12000, 600);
     await until(() => expect(phone.received.at(-1)).toEqual({ event: 'clearAudio', streamId: 's1' }));
     expect(said(call).at(-1)).toBe('assistant: This is the first sentence.');
   });

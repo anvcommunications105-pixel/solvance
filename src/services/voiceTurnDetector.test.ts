@@ -30,6 +30,17 @@ describe('voice turn detection', () => {
     expect(run(new VoiceTurnDetector(), [...chunks(1, 0.1), ...chunks(1, 0)], true).starts).toBe(1);
   });
 
+  it('learns steady background noise and still hears speech over it', () => {
+    const detector = new VoiceTurnDetector({ speechLevel: 0.012, strictFactor: 3 });
+    run(detector, chunks(12, 0.018));
+    expect(run(detector, chunks(5, 0.018))).toEqual({ starts: 0, utterances: [] });
+    expect(run(detector, [...chunks(1, 0.1), ...chunks(1, 0.018)])).toMatchObject({ starts: 1, utterances: [expect.any(Number)] });
+  });
+
+  it('is not interrupted by a short sound while the agent speaks', () => {
+    expect(run(new VoiceTurnDetector(), [...chunks(0.3, 0.2), ...chunks(1, 0)], true).starts).toBe(0);
+  });
+
   it('cuts speech that never pauses before the server limit of 30 seconds', () => {
     const { utterances } = run(new VoiceTurnDetector(), chunks(30, 0.1));
     expect(utterances[0]).toBeLessThan(28.2);
