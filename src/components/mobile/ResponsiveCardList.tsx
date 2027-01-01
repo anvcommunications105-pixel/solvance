@@ -27,13 +27,13 @@ export function ResponsiveCardList({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div data-card-list className="space-y-2.5">
       {items.map((item) => (
         <button
           key={item.id}
           type="button"
           onClick={item.onClick}
-          className="flex min-h-[64px] w-full items-center justify-between gap-3 rounded-[20px] border border-border bg-bg-surface px-4 py-3 text-left shadow-soft transition-transform duration-150 active:scale-[0.97]"
+          className="flex min-h-[64px] w-full items-center justify-between gap-3 rounded-[14px] border border-border bg-bg-surface px-4 py-3 text-left transition-transform duration-150 active:scale-[0.97]"
         >
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-semibold text-text">{item.primary}</p>

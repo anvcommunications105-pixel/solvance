@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { RefreshCw } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { triggerHaptic, useAppMode } from '@/hooks/useAppMode';
+import { useCardTables } from '@/hooks/useCardTables';
 import { useUIStore } from '@/store/useUIStore';
 import { AddToHomePrompt } from './AddToHomePrompt';
-import { FloatingTabBar } from './FloatingTabBar';
+import { BottomNav } from './BottomNav';
 import { MobileHeader } from './MobileHeader';
-import { QuickActionSheet } from './QuickActionSheet';
 
 export function MobileShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const { prefersReducedMotion } = useAppMode();
   const accountDetailOpen = useUIStore((s) => s.accountDetailOpen);
-  const [quickOpen, setQuickOpen] = useState(false);
+  const contentRef = useRef<HTMLElement>(null);
+  useCardTables(contentRef);
 
   // Pull-to-refresh state
   const touchStartY = useRef<number | null>(null);
@@ -34,8 +35,25 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     }
   }, [location.pathname]);
 
+  // Many components ask for the screen size. Only the shell may switch the phone styles on and off.
+  useLayoutEffect(() => {
+    document.body.classList.add('app-mode');
+    return () => document.body.classList.remove('app-mode');
+  }, []);
+
+  // Brings the chosen tab into view when the row of tabs is wider than the screen.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      contentRef.current?.querySelectorAll<HTMLElement>('.app-tabs').forEach((row) => {
+        const chosen = row.querySelector<HTMLElement>('.bg-primary');
+        if (chosen) row.scrollLeft = chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2;
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [location.pathname]);
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (window.scrollY <= 2 && !quickOpen) {
+    if (window.scrollY <= 2) {
       touchStartY.current = e.touches[0].clientY;
     } else {
       touchStartY.current = null;
@@ -85,10 +103,11 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
       )}
 
       <main
+        ref={contentRef}
         style={{
-          paddingBottom: 'calc(var(--nav-h) + env(safe-area-inset-bottom) + 28px)',
+          paddingBottom: 'calc(var(--nav-h) + env(safe-area-inset-bottom) + 32px)',
         }}
-        className="min-w-0 flex-1 overflow-x-hidden px-4 pt-3"
+        className="min-w-0 flex-1 overflow-x-hidden px-3.5 pt-3.5"
       >
         <AddToHomePrompt />
 
@@ -97,7 +116,7 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
           initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.22, ease: 'easeOut' }}
-          className={accountDetailOpen ? 'hidden' : 'space-y-4'}
+          className={accountDetailOpen ? 'hidden' : 'space-y-3.5'}
         >
           {children}
         </motion.div>
@@ -105,20 +124,7 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
         <div id="solvance-main-detail-slot" />
       </main>
 
-      {!accountDetailOpen && (
-        <>
-          <QuickActionSheet
-            open={quickOpen}
-            onClose={() => setQuickOpen(false)}
-            reducedMotion={prefersReducedMotion}
-          />
-          <FloatingTabBar
-            quickOpen={quickOpen}
-            onToggleQuick={() => setQuickOpen((v) => !v)}
-            reducedMotion={prefersReducedMotion}
-          />
-        </>
-      )}
+      {!accountDetailOpen && <BottomNav />}
     </div>
   );
 }

@@ -154,7 +154,7 @@ export function FieldWorkPage() {
       />
 
       {/* Role-scoped Tabs */}
-      <div role="tablist" aria-label="Field Work views" className="flex flex-wrap gap-2 border-b border-border pb-2">
+      <div role="tablist" aria-label="Field Work views" className="app-tabs app-scroll-row flex flex-wrap gap-2 border-b border-border pb-2">
         {isAgencyOrSuperAdmin ? (
           <>
             <button

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Search } from 'lucide-react';
+import { formatCell } from '@/lib/utils';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
@@ -139,8 +141,8 @@ export function HistoryPage() {
       />
 
       {/* 17-View Selector */}
-      <Card className="p-3">
-        <div className="flex flex-wrap gap-1.5">
+      <Card className="p-3 max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:shadow-none">
+        <div className="app-tabs app-scroll-row flex flex-wrap gap-1.5">
           {HISTORY_VIEWS.map((v) => (
             <button
               key={v.key}
@@ -149,7 +151,7 @@ export function HistoryPage() {
                 setPage(1);
                 navigate(`/history/${v.key}`);
               }}
-              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors max-md:min-h-[42px] max-md:px-3.5 max-md:text-[13px] ${
                 viewKey === v.key
                   ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border bg-bg-surface text-text-secondary hover:bg-bg-muted'
@@ -162,6 +164,7 @@ export function HistoryPage() {
       </Card>
 
       {/* Filter Bar */}
+      <FilterPanel>
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <input
@@ -207,6 +210,7 @@ export function HistoryPage() {
           </select>
         </div>
       </Card>
+      </FilterPanel>
 
       {/* Table + Pagination + Export right beside pagination */}
       <Card className="space-y-4 p-5">
@@ -234,7 +238,7 @@ export function HistoryPage() {
                   <tr key={i} className="hover:bg-bg-muted/40">
                     {columns.map((c) => (
                       <td key={c} className="py-2.5 pr-3">
-                        {String(r[c] ?? '—')}
+                        {formatCell(r[c])}
                       </td>
                     ))}
                   </tr>

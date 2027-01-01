@@ -24,7 +24,6 @@ export function useAppMode() {
       setIsMobileApp(mqMobile.matches);
       setIsTablet(mqTablet.matches);
       setPrefersReducedMotion(mqMotion.matches);
-      document.body.classList.toggle('app-mode', mqMobile.matches);
     };
 
     sync();
@@ -36,7 +35,6 @@ export function useAppMode() {
       mqMobile.removeEventListener('change', sync);
       mqTablet.removeEventListener('change', sync);
       mqMotion.removeEventListener('change', sync);
-      document.body.classList.remove('app-mode');
     };
   }, []);
 

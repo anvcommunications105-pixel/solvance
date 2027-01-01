@@ -209,7 +209,7 @@ export function AiAgentsPanel() {
                   {LANGUAGES[a.language]} • {chosenVoice(a)?.label ?? a.voiceGender} • up to {a.maxDurationMin} min • saved by {a.updatedBy}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge>{a.status === 'draft' ? 'Draft' : 'Published'}</Badge>
                 <Button size="sm" disabled={!data.voiceReady} onClick={() => setTalking(a)}>
                   Talk

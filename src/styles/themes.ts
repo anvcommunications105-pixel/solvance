@@ -90,7 +90,7 @@ export const CLEAN_DAYLIGHT_THEME: ThemePalette = {
   infoSoft: '#F1F5F9',
   kpiLptpFg: '#0F172A',
   chart: ['#6D28D9', '#DDD6FE', '#059669', '#D97706', '#2563EB', '#DB2777', '#15803D', '#64748B'],
-  metaThemeColor: '#FFFFFF',
+  metaThemeColor: '#0B2A2F',
 };
 
 export const THEME_PRESETS: Record<ThemePresetId, { label: string; light: ThemePalette }> = {

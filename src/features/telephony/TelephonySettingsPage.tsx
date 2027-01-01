@@ -286,7 +286,7 @@ export function TelephonySettingsPage() {
       )}
 
       {/* Health & Quick Actions */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-3 gap-2.5 max-md:[&>:last-child]:col-span-3 md:gap-4 lg:grid-cols-4">
         <Card className="p-4">
           <p className="text-xs text-text-muted">Provider Mode</p>
           <p className="mt-1 text-lg font-bold uppercase text-primary">{health?.providerMode || 'vobiz'}</p>

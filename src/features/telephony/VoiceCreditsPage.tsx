@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Wallet,
 } from 'lucide-react';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge, Button, Card, Skeleton } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
@@ -223,7 +224,7 @@ export function VoiceCreditsPage() {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
           <Card className="p-5">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium text-text-muted">Available Balance</p>
@@ -280,6 +281,7 @@ export function VoiceCreditsPage() {
       )}
 
       {/* Date Range Filter & Export */}
+      <FilterPanel>
       <Card className="p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -356,6 +358,7 @@ export function VoiceCreditsPage() {
           </div>
         </div>
       </Card>
+      </FilterPanel>
 
       {/* Per-Agency & Per-Employee Voice Call Credit Breakdown */}
       <Card className="p-5">

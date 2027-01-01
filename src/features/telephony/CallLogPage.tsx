@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAppMode } from '@/hooks/useAppMode';
 import { ResponsiveCardList } from '@/components/mobile/ResponsiveCardList';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { useTelephonyStore } from '@/store/useTelephonyStore';
@@ -310,9 +311,11 @@ export function CallLogPage() {
         </Card>
       )}
 
+      {/* Filters */}
+      <FilterPanel>
       <Card className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:[&>:last-child]:col-span-2 max-md:[&_input]:w-full">
             <select
               aria-label="Filter provider"
               value={provider}
@@ -391,6 +394,7 @@ export function CallLogPage() {
           </div>
         </div>
       </Card>
+      </FilterPanel>
 
       <Card className="p-5">
         {loading ? (
@@ -419,8 +423,8 @@ export function CallLogPage() {
               id: c.id,
               primary: `${c.customerName || c.maskedTo || c.maskedFrom} (${c.direction.toUpperCase()})`,
               secondary: `${c.agentName || 'Agent'} • ${c.durationSec}s • ${c.disposition || 'PENDING'}`,
-              meta: c.startedAt,
-              status: c.recordingReady ? 'Recorded' : c.status,
+              meta: new Date(c.startedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+              status: c.recordingReady ? 'Recorded' : c.status.replace(/[-_]/g, ' '),
               statusVariant: c.recordingReady ? 'success' : c.status === 'completed' ? 'info' : 'warning',
               onClick: c.recordingReady ? () => void handlePlayRecording(c) : undefined,
             }))}

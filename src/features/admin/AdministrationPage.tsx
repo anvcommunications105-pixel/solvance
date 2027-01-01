@@ -651,7 +651,7 @@ export function AdministrationPage() {
               : ['System', 'Agency Administration']
           }
         />
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="app-tabs app-scroll-row flex flex-wrap items-center gap-2 max-md:w-full">
           {!selectedAgency && (
             <>
               <Button
@@ -752,7 +752,7 @@ export function AdministrationPage() {
           </div>
 
           {showStats && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
               <Card className="p-4">
                 <p className="text-xs font-medium text-text-muted">Total Agencies</p>
                 <p className="mt-1 text-2xl font-bold text-text">{agencies.length}</p>

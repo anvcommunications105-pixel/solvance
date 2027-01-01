@@ -521,7 +521,7 @@ export function CreatePortfolioPage() {
         breadcrumbs={['Portfolio Settings', 'Create Portfolio']}
       />
 
-      <div className="flex flex-wrap gap-2 text-xs">
+      <div className="app-tabs app-scroll-row flex flex-wrap gap-2 text-xs">
         {['1. Details', '2. Upload File', '3. Map Columns', '4. Validate', '5. Confirm'].map((label, idx) => (
           <Badge key={label} variant={step === idx + 1 ? 'primary' : step > idx + 1 ? 'success' : 'neutral'}>
             {label}

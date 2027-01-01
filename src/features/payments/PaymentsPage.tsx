@@ -227,7 +227,7 @@ export function PaymentsPage() {
 
       {/* 3 Sub-views */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="app-tabs app-scroll-row flex flex-wrap max-md:w-full gap-2">
           <Button
             size="sm"
             variant={tab === 'paid-accounts' ? 'primary' : 'outline'}

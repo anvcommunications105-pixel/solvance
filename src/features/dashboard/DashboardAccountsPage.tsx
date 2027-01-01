@@ -76,7 +76,7 @@ export function DashboardAccountsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1.5 text-xs text-text-muted">
+          <nav aria-label="Breadcrumb" className="mb-1 hidden md:flex items-center gap-1.5 text-xs text-text-muted">
             <Link to="/" className="font-medium text-primary hover:underline">
               Dashboard
             </Link>
@@ -85,7 +85,7 @@ export function DashboardAccountsPage() {
               {type ? `${type} Accounts` : vintage ? `Vintage ${vintage}` : 'Filtered Accounts'}
             </span>
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-text">
+          <h1 className="text-lg font-bold tracking-tight text-text md:text-2xl">
             {type ? `${type} Accounts (${total})` : vintage ? `Vintage ${vintage} (${total})` : `Filtered Accounts (${total})`}
           </h1>
         </div>

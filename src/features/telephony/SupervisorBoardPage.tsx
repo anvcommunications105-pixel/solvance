@@ -79,7 +79,7 @@ export function SupervisorBoardPage() {
         refreshing={loading}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2.5 md:gap-4">
         <Card className="p-4">
           <p className="text-xs text-text-muted">Active Calls</p>
           <p className="mt-1 text-2xl font-bold text-primary">{activeCalls.length}</p>

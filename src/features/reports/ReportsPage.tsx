@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Download, Play, RotateCcw, Search } from 'lucide-react';
+import { formatCell } from '@/lib/utils';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
@@ -132,7 +134,7 @@ export function ReportsPage() {
       />
 
       {/* Report Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="app-tabs app-scroll-row flex flex-wrap gap-1.5">
         {REPORT_VIEWS.map((v) => (
           <Button
             key={v.key}
@@ -146,6 +148,7 @@ export function ReportsPage() {
       </div>
 
       {/* Filters & Actions */}
+      <FilterPanel label={`Filters and download, ${fromDate} to ${toDate}`}>
       <Card className="space-y-3 p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
@@ -225,6 +228,7 @@ export function ReportsPage() {
           {stale && <Badge variant="warning">Filters changed — click Generate Report to refresh</Badge>}
         </div>
       </Card>
+      </FilterPanel>
 
       {/* Report Data Table */}
       <Card className="p-5">
@@ -252,7 +256,7 @@ export function ReportsPage() {
                   <tr key={idx} className="hover:bg-bg-muted/40">
                     {columns.map((col) => (
                       <td key={col} className="py-2.5 pr-3">
-                        {String(r[col] ?? '—')}
+                        {formatCell(r[col])}
                       </td>
                     ))}
                   </tr>
