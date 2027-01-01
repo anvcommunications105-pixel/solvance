@@ -4,6 +4,11 @@ export const VOICE_SAMPLE_RATE = 16_000;
 const MICROPHONE = { speechLevel: 0.015, strictFactor: 3 };
 const END_SILENCE_MS = 700;
 const MIN_SPEECH_MS = 250;
+/** A cough or an echo must not cut the agent off, so interrupting it takes longer speech. */
+const MIN_INTERRUPT_MS = 500;
+/** Speech must be this much louder than the steady background noise. */
+const NOISE_FACTOR = 3;
+const MAX_NOISE_LEVEL = 0.02;
 const LEAD_IN_MS = 300;
 const MAX_TURN_MS = 28_000;
 
@@ -21,6 +26,7 @@ export class VoiceTurnDetector {
   private silenceMs = 0;
   private totalMs = 0;
   private started = false;
+  private noiseLevel = 0;
 
   constructor(private readonly sensitivity: { speechLevel: number; strictFactor: number } = MICROPHONE) {}
 
@@ -34,7 +40,14 @@ export class VoiceTurnDetector {
    */
   push(chunk: Float32Array, strict = false): { started: boolean; utterance: Float32Array | null } {
     const ms = toMs(chunk.length);
-    const isSpeech = audioLevel(chunk) >= this.sensitivity.speechLevel * (strict ? this.sensitivity.strictFactor : 1);
+    const level = audioLevel(chunk);
+    const threshold = Math.max(this.sensitivity.speechLevel, this.noiseLevel * NOISE_FACTOR);
+    const isSpeech = level >= threshold * (strict ? this.sensitivity.strictFactor : 1);
+    // Follows the quiet moments quickly and rises slowly, so speech itself does not count as noise.
+    if (!strict) {
+      const rate = Math.min(1, ms * (level < this.noiseLevel ? 0.01 : 0.0001));
+      this.noiseLevel = Math.min(MAX_NOISE_LEVEL, this.noiseLevel + (level - this.noiseLevel) * rate);
+    }
     this.chunks.push(chunk);
     this.totalMs += ms;
 
@@ -46,7 +59,7 @@ export class VoiceTurnDetector {
     }
 
     let started = false;
-    if (!this.started && this.speechMs >= MIN_SPEECH_MS) {
+    if (!this.started && this.speechMs >= (strict ? MIN_INTERRUPT_MS : MIN_SPEECH_MS)) {
       this.started = true;
       started = true;
     }

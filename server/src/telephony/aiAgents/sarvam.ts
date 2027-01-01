@@ -113,14 +113,20 @@ export function speak(text: string, agent: VoiceSettings, signal: AbortSignal): 
   return synthesize(text, agent, signal, { output_audio_codec: 'mp3' });
 }
 
-/** Returns raw 16-bit mono samples at 8 kHz, the format phone lines use. */
+export const PHONE_SAMPLE_RATE = 16_000;
+/** Sarvam speaks at full volume, which sounds distorted after phone compression. */
+const PHONE_VOLUME = 0.6;
+
+/** Returns raw 16-bit mono samples at PHONE_SAMPLE_RATE. */
 export async function speakForPhone(text: string, agent: VoiceSettings, signal: AbortSignal): Promise<Buffer> {
-  const format = { output_audio_codec: 'linear16', speech_sample_rate: 8000 };
+  const format = { output_audio_codec: 'linear16', speech_sample_rate: PHONE_SAMPLE_RATE };
   const audio = Buffer.from(await synthesize(text, agent, signal, format), 'base64');
   // Sarvam sometimes wraps the samples in a WAV file. The header would be heard as a click.
-  if (audio.toString('latin1', 0, 4) !== 'RIFF') return audio;
-  const data = audio.indexOf('data', 12, 'latin1');
-  return data < 0 ? audio : audio.subarray(data + 8);
+  const data = audio.toString('latin1', 0, 4) === 'RIFF' ? audio.indexOf('data', 12, 'latin1') : -1;
+  const samples = data < 0 ? audio : audio.subarray(data + 8);
+  const pcm = Buffer.alloc(samples.length - (samples.length % 2));
+  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(samples.readInt16LE(i) * PHONE_VOLUME), i);
+  return pcm;
 }
 
 export interface PhoneContext {
@@ -130,6 +136,9 @@ export interface PhoneContext {
 function phoneRules({ customerName }: PhoneContext): string {
   return [
     'This is a phone call that you made.',
+    'The words of the person come from speech recognition on a phone line and can be wrong. If they make no sense here, do not guess. Say that you did not hear clearly and ask them to repeat.',
+    'Talk only about the objective and instructions below. If asked about anything you were not told, say that you do not have that information.',
+    'Never repeat your introduction. Ask one question at a time.',
     customerName
       ? `You are calling ${customerName}. First ask if you are speaking to ${customerName}.`
       : 'You do not know who answered. First ask who you are speaking to.',
@@ -187,6 +196,7 @@ export async function* replySentences(
     {
       model: 'sarvam-105b-conversations',
       messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history)],
+      temperature: 0.2,
       max_tokens: 400,
       stream: true,
     },
