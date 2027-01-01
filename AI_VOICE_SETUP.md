@@ -5,7 +5,7 @@
 | Part | Status |
 |---|---|
 | Talking to an AI agent in the browser, through Sarvam | Works on a local server with real Sarvam, 31 December 2026. A full Marathi conversation with an interruption was tested in the browser with synthetic customer speech, and one turn each in Hindi and English on the server. Not yet tested with a real microphone or on the live site |
-| AI phone calls through Vobiz | Built. Tested with a simulated phone line and real Sarvam. No real phone call has been made yet, and it is not known if audio streaming is on for the Vobiz account |
+| AI phone calls through Vobiz | Built. Tested with a simulated phone line and real Sarvam. A real call on 1 January 2027 worked in both directions |
 | AI answering or making calls on the SIM device | Blocked. The device gives the computer no call audio |
 
 The server refuses to publish agents for the SIM device. A laptop microphone next to a speaker is not an accepted substitute.
@@ -14,7 +14,7 @@ The server refuses to publish agents for the SIM device. A laptop microphone nex
 
 1. Create a key in the [Sarvam dashboard](https://indus.sarvam.ai/key-management). Never put it in chat, code or Git.
 2. On this computer, add it after `SARVAM_API_KEY=` in `.env` and restart the server. For the live site, add `SARVAM_API_KEY` in Render under Environment.
-3. In Solvance, open Telephony Settings, then AI Voice Agents. Choose **Talk** on an agent, then **Start talking**.
+3. In Solvance, open **AI Voice Agent** in the menu, under Smart Suite. Choose **Talk** on an agent, then **Start talking**.
 
 **Preview** in the agent form plays the chosen voice. **Check AI engine** makes one real request to each Sarvam part and shows which ones work. **Test microphone** records and plays back 4 seconds. It tests the computer, not phone call audio.
 
@@ -31,7 +31,7 @@ Each conversation uses Sarvam credit. `python sarvam_hello.py` makes one small c
 ## Calling with an agent
 
 1. In the softphone, select **Vobiz**. AI calls are refused while USB IVR is selected.
-2. In Telephony Settings, AI Voice Agents, choose **Call with AI**, enter the number and confirm that the person agreed to an automated call.
+2. In the menu, open **AI Voice Agent**. In the dialer, choose the agent, enter the number and confirm that the person agreed to an automated call.
 3. Follow the call live. **End call** hangs up.
 
 The server needs `PUBLIC_BASE_URL` with the https address of the site, the Vobiz settings and `SARVAM_API_KEY`.

@@ -12,7 +12,7 @@ USB IVR (physical SIM) and AI voice, 1 January 2027. See also [HARDWARE_TEST_REP
 - AI agent drafts, choice of 14 Sarvam voices with preview, and a real check of each AI part
 - Connecting to the USB device again after a page reload. Not yet confirmed with the real device
 - Talking to an AI agent in the browser through Sarvam, with interruption. Tested with real Sarvam on a local server, using synthetic customer speech. Real microphone pending
-- AI phone calls through Vobiz, one at a time: live text, interruption, end call, summary. Tested with a simulated phone line and real Sarvam in Marathi. **No real phone call has been made yet**
+- AI phone calls through Vobiz, one at a time: live text, interruption, end call, summary. Tested with a simulated phone line and real Sarvam in Marathi. A real call in Marathi worked in both directions on 1 January 2027
 
 ## Tested with the real device on the live site
 
@@ -44,8 +44,8 @@ Windows connector, AI campaigns, live AI dashboard, human takeover.
 | Incoming call answered | BLOCKED: no command |
 | Outgoing call placed | BLOCKED: no command |
 | Manual two-way audio | BLOCKED: no audio interface |
-| AI hears the caller | SIM device: BLOCKED, no audio interface. Vobiz: real call pending |
-| Caller hears the AI | SIM device: BLOCKED, no audio interface. Vobiz: real call pending |
+| AI hears the caller | SIM device: BLOCKED, no audio interface. Vobiz: PASS on a real call |
+| Caller hears the AI | SIM device: BLOCKED, no audio interface. Vobiz: PASS on a real call |
 | Marathi, Hindi and English conversation | On calls: BLOCKED, no audio interface. In the browser: PASS on a local server with real Sarvam and synthetic customer speech |
 | Call interruption | On calls: BLOCKED, no audio interface. In the browser: PASS on a local server with real Sarvam and synthetic customer speech |
 | Hang-up | BLOCKED: no command |

@@ -28,6 +28,7 @@ const ROOT_TITLES: Record<string, string> = {
   '/my-employees': 'My Employees',
   '/voice-credits': 'Voice Credits',
   '/telephony-settings': 'Telephony',
+  '/ai-voice-agent': 'AI Voice Agent',
   '/portfolio-settings': 'Portfolio Settings',
 };
 

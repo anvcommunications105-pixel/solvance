@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Phone, PhoneOff } from 'lucide-react';
+import { Delete, Phone, PhoneOff } from 'lucide-react';
 import { Badge, Button, Card, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
+import { useUsbIvrStore } from '@/store/useUsbIvrStore';
 
 interface AiCall {
   id: string;
@@ -56,20 +57,33 @@ function CallDetails({ call, agentLabel }: { call: AiCall; agentLabel: string })
   );
 }
 
-export function CallWithAi({
-  agent,
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '0'];
+
+/** Places an AI call and follows it live. */
+export function AiDialer({
+  agents,
+  agentId,
+  onAgentChange,
+  voiceReady,
   callerId,
-  onClose,
+  onCallChange,
 }: {
-  agent: { id: string; name: string; maxDurationMin: number };
+  agents: { id: string; name: string; maxDurationMin: number }[];
+  agentId: string;
+  onAgentChange: (id: string) => void;
+  voiceReady: boolean;
   callerId: string | null;
-  onClose: () => void;
+  /** Called when a call starts, ends or gets its summary. */
+  onCallChange: () => void;
 }) {
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [call, setCall] = useState<AiCall | null>(null);
+  const usbSelected = useUsbIvrStore((st) => st.provider === 'usb_ivr');
+  const selectProvider = useUsbIvrStore((st) => st.selectProvider);
+  const agent = agents.find((x) => x.id === agentId) ?? agents[0];
   const active = call !== null && call.status !== 'ended';
   const callId = call?.id;
   const waitingForSummary = call?.status === 'ended' && !call.summary && call.transcript.some((l) => l.role === 'user');
@@ -92,80 +106,126 @@ export function CallWithAi({
     };
   }, [callId, active, waitingForSummary]);
 
-  const run = async (path: string, body?: object) => {
+  useEffect(() => {
+    if (callId) onCallChange();
+  }, [callId, call?.status, call?.summary, onCallChange]);
+
+  const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch<{ call: AiCall }>(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
-      setCall(res.call);
+      await work();
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy(false);
     }
   };
+  const post = (path: string, body: object = {}) =>
+    run(async () => setCall((await apiFetch<{ call: AiCall }>(path, { method: 'POST', body: JSON.stringify(body) })).call));
 
   return (
-    <Card className="space-y-4 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+      <Card className="space-y-4 p-4">
         <div>
-          <h2 className="text-sm font-bold text-text">Call with {agent.name}</h2>
-          <p className="text-xs text-text-muted">
-            A real phone call through Vobiz. It uses Vobiz balance and Sarvam credit. Up to {agent.maxDurationMin} minutes.
-          </p>
+          <h2 className="text-sm font-bold text-text">AI dialer</h2>
+          <p className="text-xs text-text-muted">A real call through Vobiz. It uses Vobiz balance and Sarvam credit.</p>
         </div>
-        <Button size="sm" variant="outline" disabled={active} onClick={onClose}>
-          Close
-        </Button>
-      </div>
-
-      {!active && (
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(`/ai-agents/${agent.id}/call`, { phone, consentConfirmed: consent });
-          }}
-        >
-          <FloatingInput label="Phone number" type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
-          <p className="text-xs text-text-muted">
-            {callerId ? `The customer sees ${callerId}.` : 'No Vobiz number is assigned to you. Ask your Super Admin.'}
-          </p>
-          <label className="flex items-start gap-2 text-xs text-text">
-            <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            This person has agreed to an automated call. The call text is saved for admins of this agency.
-          </label>
-          <Button type="submit" disabled={busy || !consent || !phone.trim() || !callerId}>
-            <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call now'}
-          </Button>
-        </form>
-      )}
-
-      {error && (
-        <p role="alert" className="text-xs text-danger-fg">
-          {error}
-        </p>
-      )}
-
-      {call && (
-        <div className="space-y-3 border-t border-border pt-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge variant={call.status === 'talking' ? 'success' : 'warning'}>{STATUS[call.status]}</Badge>
-            <span className="text-xs text-text-muted">{call.maskedTo}</span>
-            {active && (
-              <Button variant="danger" size="sm" disabled={busy} onClick={() => void run(`/ai-agents/calls/${call.id}/end`)}>
+        {!agent ? (
+          <p className="text-xs text-text-muted">Create an AI agent below to start calling.</p>
+        ) : (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void post(`/ai-agents/${agent.id}/call`, { phone, consentConfirmed: consent });
+            }}
+          >
+            <select
+              aria-label="AI agent"
+              value={agent.id}
+              disabled={active}
+              onChange={(e) => onAgentChange(e.target.value)}
+              className="min-h-[48px] w-full rounded-control border border-border bg-bg-surface px-3 text-sm"
+            >
+              {agents.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}, up to {x.maxDurationMin} min
+                </option>
+              ))}
+            </select>
+            <FloatingInput label="Phone number" type="tel" required disabled={active} value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <div className="grid grid-cols-3 gap-2">
+              {KEYS.map((k) => (
+                <Button key={k} variant="outline" disabled={active} onClick={() => setPhone((p) => p + k)}>
+                  {k}
+                </Button>
+              ))}
+              <Button variant="outline" aria-label="Delete last digit" disabled={active || !phone} onClick={() => setPhone((p) => p.slice(0, -1))}>
+                <Delete className="h-4 w-4" />
+              </Button>
+            </div>
+            <p className="text-xs text-text-muted">
+              {callerId ? `The customer sees ${callerId}.` : 'No Vobiz number is assigned to you. Ask your Super Admin.'}
+            </p>
+            <label className="flex items-start gap-2 text-xs text-text">
+              <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              This person has agreed to an automated call. The call text is saved for admins of this agency.
+            </label>
+            {usbSelected && !active && (
+              <div className="space-y-2 rounded-control bg-warning-soft p-3 text-xs text-warning-fg">
+                <p>USB IVR is selected. The AI cannot talk through the SIM device yet, so switch to Vobiz to call.</p>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => selectProvider('vobiz'))}>
+                  Switch to Vobiz
+                </Button>
+              </div>
+            )}
+            {active && call ? (
+              <Button variant="danger" className="w-full" disabled={busy} onClick={() => void post(`/ai-agents/calls/${call.id}/end`)}>
                 <PhoneOff className="h-4 w-4" /> End call
               </Button>
+            ) : (
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={busy || usbSelected || !voiceReady || !consent || !phone.trim() || !callerId}
+              >
+                <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call now'}
+              </Button>
             )}
-          </div>
-          <CallDetails call={call} agentLabel={agent.name} />
+            {error && (
+              <p role="alert" className="text-xs text-danger-fg">
+                {error}
+              </p>
+            )}
+          </form>
+        )}
+      </Card>
+
+      <Card className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-bold text-text">Live conversation</h2>
+          {call && <Badge variant={call.status === 'talking' ? 'success' : 'warning'}>{STATUS[call.status]}</Badge>}
+          {call && <span className="text-xs text-text-muted">{call.maskedTo}</span>}
         </div>
-      )}
-    </Card>
+        {call ? (
+          <CallDetails call={call} agentLabel={call.agentName} />
+        ) : (
+          <p className="text-xs text-text-muted">When you start a call, what the AI and the customer say appears here.</p>
+        )}
+      </Card>
+    </div>
   );
 }
 
-export function RecentAiCalls({ refreshKey }: { refreshKey: string }) {
+/** How long the two sides were connected, such as 1:05. */
+function talkTime(call: AiCall): string {
+  if (!call.answeredAt || !call.endedAt) return '';
+  const seconds = Math.max(0, Math.round((Date.parse(call.endedAt) - Date.parse(call.answeredAt)) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function AiCallHistory({ refreshKey }: { refreshKey: number }) {
   const [calls, setCalls] = useState<AiCall[]>([]);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -178,11 +238,10 @@ export function RecentAiCalls({ refreshKey }: { refreshKey: string }) {
   }, []);
   useEffect(load, [load, refreshKey]);
 
-  if (!error && calls.length === 0) return null;
   return (
     <Card className="space-y-3 p-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-bold text-text">Recent AI calls</h2>
+        <h2 className="text-sm font-bold text-text">AI call history</h2>
         <Button size="sm" variant="outline" onClick={load}>
           Refresh
         </Button>
@@ -192,12 +251,14 @@ export function RecentAiCalls({ refreshKey }: { refreshKey: string }) {
           {error}
         </p>
       )}
+      {!error && calls.length === 0 && <p className="text-xs text-text-muted">No AI calls yet.</p>}
       <ul className="divide-y divide-border">
         {calls.map((c) => (
           <li key={c.id} className="py-3">
             <details>
               <summary className="cursor-pointer text-xs text-text">
                 {new Date(c.startedAt).toLocaleString('en-IN')} • {c.maskedTo} • {c.agentName} • {STATUS[c.status]}
+                {talkTime(c) && ` • ${talkTime(c)}`}
                 {c.outcome && ` • ${c.outcome}`}
               </summary>
               <div className="mt-2">

@@ -134,6 +134,9 @@ const ManualFormatPage = lazy(() =>
 const MorePage = lazy(() =>
   import('@/components/mobile/MorePage').then((m) => ({ default: m.MorePage })),
 );
+const AiVoiceAgentPage = lazy(() =>
+  import('@/features/telephony/AiVoiceAgentPage').then((m) => ({ default: m.AiVoiceAgentPage })),
+);
 const SmartObdPage = lazy(() =>
   import('@/features/smart-obd/SmartObdPage').then((m) => ({
     default: m.SmartObdPage,
@@ -250,6 +253,16 @@ export function App() {
             <Route path="assessment" element={<ModulePage moduleKey="assessment" title="Assessment" group="Smart Suite" />} />
             <Route path="milestone" element={<ModulePage moduleKey="milestone" title="Milestone" group="Smart Suite" />} />
             <Route path="smart-obd" element={<SmartObdPage />} />
+            <Route
+              path="ai-voice-agent"
+              element={
+                ['Super Admin', 'Agency Admin', 'Admin', 'Manager'].includes(user?.role || '') ? (
+                  <AiVoiceAgentPage />
+                ) : (
+                  <Navigate to="/" replace />
+                )
+              }
+            />
             <Route path="field-work" element={<FieldWorkPage />} />
             <Route path="tasks" element={<TasksPage />} />
             <Route path="tasks/:listType" element={<TasksPage />} />

@@ -204,7 +204,7 @@ describe('AI phone calls through Vobiz', () => {
     await new Promise((r) => setTimeout(r, 50));
     phone.speak();
     await until(() => expect(prompts).toHaveLength(1));
-    expect(prompts[0]).toContain('First ask if you are speaking to Ravi Patil');
+    expect(prompts[0]).toContain('ask once whether you are speaking to Ravi Patil');
     expect(prompts[0]).toContain('do not say that the call is about a loan');
     expect(prompts[0]).not.toContain('Other Agency');
   });

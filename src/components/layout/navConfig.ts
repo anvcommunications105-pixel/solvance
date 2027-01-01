@@ -2,6 +2,7 @@ import {
   Activity,
   Award,
   BarChart3,
+  Bot,
   CheckSquare,
   CreditCard,
   Crown,
@@ -64,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Assessment', path: '/assessment', icon: Activity },
       { label: 'Milestone', path: '/milestone', icon: Target },
       { label: 'SmartOBD', path: '/smart-obd', icon: PhoneCall },
+      { label: 'AI Voice Agent', path: '/ai-voice-agent', icon: Bot, adminOrManagerOnly: true },
       {
         label: 'Portfolio Settings',
         path: '/portfolio-settings',
