@@ -10,6 +10,7 @@ import rateLimit from 'express-rate-limit';
 import { Server as SocketIOServer } from 'socket.io';
 import authRoutes from './routes/auth.ts';
 import onboardingRoutes from './routes/onboarding.ts';
+import { createHealthRouter } from './routes/health.ts';
 import dashboardRoutes from './routes/dashboard.ts';
 import accountRoutes from './routes/accounts.ts';
 import allocationsApiRoutes from './routes/allocationsApi.ts';
@@ -28,12 +29,8 @@ import { startExpirySchedulers } from './services/expiryScheduler.ts';
 import { setupRealtime } from './socket/realtime.ts';
 import { mockDb } from './data/mockDb.ts';
 import {
-  checkPostgresHealth,
   flushPostgresSave,
-  getMaskedDatabaseHost,
-  getPersistenceDiagnostics,
   getStorageMode,
-  getTableRowCounts,
   initPersistence,
   initPostgresPersistence,
   saveDatabase,
@@ -160,30 +157,7 @@ app.get('/healthz', (_req, res) => {
   res.status(200).send('OK');
 });
 
-app.get('/api/health', async (_req, res) => {
-  const pg = await checkPostgresHealth();
-  const diag = getPersistenceDiagnostics();
-  const mode = diag.storageMode;
-  const dbOk = mode === 'postgresql' ? pg.connected && !diag.lastPgSaveError : true;
-  res.status(dbOk ? 200 : 503).json({
-    status: dbOk ? 'ok' : 'degraded',
-    service: 'solvance-api',
-    env: NODE_ENV,
-    storage: mode,
-    persistent: mode !== 'ephemeral-json',
-    warning:
-      NODE_ENV === 'production' && mode === 'ephemeral-json'
-        ? 'Ephemeral JSON storage active. Configure DATABASE_URL (PostgreSQL) or /var/data Persistent Disk on Render to prevent data loss across restarts.'
-        : diag.lastPgSaveError
-          ? `PostgreSQL write error: ${diag.lastPgSaveError}`
-          : undefined,
-    dbHost: getMaskedDatabaseHost(),
-    dbConnected: mode === 'postgresql' ? pg.connected : true,
-    lastPgSavedAt: diag.lastPgSavedAt,
-    counts: getTableRowCounts(),
-    timestamp: new Date().toISOString(),
-  });
-});
+app.use('/api/health', createHealthRouter());
 
 // Socket.IO
 const io = new SocketIOServer(server, {
