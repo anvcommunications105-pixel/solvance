@@ -79,7 +79,6 @@ router.get('/', authenticate, (req: AuthedRequest, res) => {
       ? { userId: req.user.sub, userName: req.user.name || '' }
       : null;
   const filtered = filterAccounts(req.query as Record<string, unknown>, userAgencyId, callerScope);
-  const hasAccounts = filtered.length > 0;
 
   const countByDisp = (code: string) =>
     filtered.filter((a) => a.disposition === code).length;
@@ -94,32 +93,24 @@ router.get('/', authenticate, (req: AuthedRequest, res) => {
       label: 'Promise to Pay',
       count: countByDisp('PTP'),
       amount: amountByDisp('PTP'),
-      deltaPct: hasAccounts ? 8.4 : 0,
-      sparkline: hasAccounts ? [22, 28, 25, 34, 31, 39, countByDisp('PTP')] : [0, 0, 0, 0, 0, 0, 0],
     },
     cbk: {
       key: 'CBK',
       label: 'Callback',
       count: countByDisp('CBK'),
       amount: amountByDisp('CBK'),
-      deltaPct: hasAccounts ? 4.2 : 0,
-      sparkline: hasAccounts ? [18, 16, 21, 19, 24, 23, countByDisp('CBK')] : [0, 0, 0, 0, 0, 0, 0],
     },
     bptp: {
       key: 'BPTP',
       label: 'Broken PTP',
       count: countByDisp('BPTP'),
       amount: amountByDisp('BPTP'),
-      deltaPct: hasAccounts ? -3.1 : 0,
-      sparkline: hasAccounts ? [14, 15, 13, 12, 11, 10, countByDisp('BPTP')] : [0, 0, 0, 0, 0, 0, 0],
     },
     lptp: {
       key: 'LPTP',
       label: 'Late PTP',
       count: countByDisp('LPTP'),
       amount: amountByDisp('LPTP'),
-      deltaPct: hasAccounts ? -1.8 : 0,
-      sparkline: hasAccounts ? [11, 13, 10, 12, 9, 10, countByDisp('LPTP')] : [0, 0, 0, 0, 0, 0, 0],
     },
   };
 
