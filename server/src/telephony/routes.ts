@@ -13,6 +13,7 @@ import {
   readStoredRecording,
   testRecordingStorageWritable,
 } from './recordingService.ts';
+import { aiNotesFor } from './aiAgents/calls.ts';
 import { runPreCallChecks } from './routing.ts';
 import { telephonyStore } from './store.ts';
 import { CallLifecycleStatus, TelephonyCallRecord } from './types.ts';
@@ -1518,7 +1519,12 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
       return true;
     });
 
-    res.json({ calls: items.map((c) => (isUsbIvrCall(c) ? toClientUsbCall(c, viewer) : c)) });
+    res.json({
+      calls: items.map((c) => {
+        if (isUsbIvrCall(c)) return toClientUsbCall(c, viewer);
+        return c.aiCall ? { ...c, aiNotes: aiNotesFor(c) } : c;
+      }),
+    });
   });
 
   // Secure recording playback (real validated VOBIZ/disk recording + HTTP 206 Range seeking)

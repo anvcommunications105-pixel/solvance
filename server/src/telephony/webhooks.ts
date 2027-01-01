@@ -8,6 +8,7 @@ import { TelephonyProvider } from './provider.ts';
 import { buildInboundAnswerXml, escapeXml } from './routing.ts';
 import { telephonyStore } from './store.ts';
 import { CallLifecycleStatus, RawWebhookEvent, TelephonyCallRecord } from './types.ts';
+import type { AiCalls } from './aiAgents/calls.ts';
 import { upsertVoiceCostLedgerEntry } from './voiceRoutingService.ts';
 
 function extractSipHeader(req: Request, key: string): string {
@@ -166,7 +167,11 @@ function storeRawWebhookEvent(eventType: string, payload: Record<string, unknown
   return raw;
 }
 
-export function createVobizWebhookRouter(io: SocketIOServer, provider?: TelephonyProvider): Router {
+export function createVobizWebhookRouter(
+  io: SocketIOServer,
+  provider?: TelephonyProvider,
+  aiCalls?: Pick<AiCalls, 'answerXml' | 'hungUp'>,
+): Router {
   const router = Router();
   router.use(express.urlencoded({ extended: false }));
   router.use(express.json());
@@ -248,6 +253,8 @@ export function createVobizWebhookRouter(io: SocketIOServer, provider?: Telephon
         }
       }
     }
+
+    if (req.query.aiCall && aiCalls) responseXml = aiCalls.answerXml(String(req.query.aiCall));
 
     // Respond fast (<2s) with VobizXML
     res.type('application/xml').status(200).send(responseXml);
@@ -386,6 +393,7 @@ export function createVobizWebhookRouter(io: SocketIOServer, provider?: Telephon
     const internalRef = extractSipHeader(req, 'x-vh-callref');
 
     res.status(200).json({ ok: true });
+    if (req.query.aiCall) aiCalls?.hungUp(String(req.query.aiCall));
 
     setImmediate(() => {
       if (!callUuid) {
@@ -506,7 +514,7 @@ export function createVobizWebhookRouter(io: SocketIOServer, provider?: Telephon
 
       const alreadyAvailable = call.recordingStatus === 'available' || call.recordingStatus === 'ready';
       const alreadyFailed = call.recordingStatus === 'failed' || call.recordingStatus === 'invalid';
-      if (call.talkSeconds > 0 && telephonyStore.compliance.recordingEnabled) {
+      if (call.talkSeconds > 0 && telephonyStore.compliance.recordingEnabled && !call.aiCall) {
         if (!alreadyAvailable && !alreadyFailed) {
           call.recordingStatus = 'processing';
         }

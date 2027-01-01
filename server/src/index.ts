@@ -42,6 +42,7 @@ import {
 import { createTelephonyProvider, startRecordingFallbackSync } from './telephony/provider.ts';
 import { createVobizWebhookRouter } from './telephony/webhooks.ts';
 import { createUsbIvrRouter } from './telephony/usbIvr/routes.ts';
+import { AiCalls } from './telephony/aiAgents/calls.ts';
 import { createAiAgentsRouter } from './telephony/aiAgents/routes.ts';
 import { createCallLogsRouter, createDidRouter, createTelephonyRouter } from './telephony/routes.ts';
 
@@ -184,16 +185,6 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/usb-ivr', createUsbIvrRouter());
-app.use('/api/ai-agents', createAiAgentsRouter());
-app.use('/api', onboardingRoutes);
-app.use('/api/dashboard', authenticate, requireActiveSubscription, dashboardRoutes);
-app.use('/api/accounts', authenticate, requireActiveSubscription, accountRoutes);
-app.use('/api', operationsRoutes);
-app.use('/api', allocationsApiRoutes);
-
 // Socket.IO
 const io = new SocketIOServer(server, {
   cors: {
@@ -201,6 +192,19 @@ const io = new SocketIOServer(server, {
     credentials: true,
   },
 });
+const telephonyProvider = createTelephonyProvider(io);
+const aiCalls = new AiCalls(telephonyProvider, io);
+aiCalls.attach(server);
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/usb-ivr', createUsbIvrRouter());
+app.use('/api/ai-agents', createAiAgentsRouter(aiCalls));
+app.use('/api', onboardingRoutes);
+app.use('/api/dashboard', authenticate, requireActiveSubscription, dashboardRoutes);
+app.use('/api/accounts', authenticate, requireActiveSubscription, accountRoutes);
+app.use('/api', operationsRoutes);
+app.use('/api', allocationsApiRoutes);
 
 const ticker = setupRealtime(io);
 app.use('/api/portfolios', authenticate, requireActiveSubscription, createPortfolioRouter(io));
@@ -219,10 +223,9 @@ const fieldExportCleanupTimer =
     : null;
 
 // Telephony (VOBIZ Real-Time WebRTC & Webhooks)
-const telephonyProvider = createTelephonyProvider(io);
 app.use('/api', createAgencyVoiceCallingRouter(telephonyProvider));
 app.use('/api', createAutoDialAndRemindersRouter(telephonyProvider, io));
-const vobizWebhookRouter = createVobizWebhookRouter(io, telephonyProvider);
+const vobizWebhookRouter = createVobizWebhookRouter(io, telephonyProvider, aiCalls);
 const telephonyRouter = createTelephonyRouter(telephonyProvider, io);
 app.use('/webhooks/vobiz', vobizWebhookRouter);
 app.use('/api/webhooks/vobiz', vobizWebhookRouter);

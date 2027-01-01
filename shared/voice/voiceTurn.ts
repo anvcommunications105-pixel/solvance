@@ -1,7 +1,7 @@
 /** Finds the start and end of speech in a stream of audio samples. */
 
 export const VOICE_SAMPLE_RATE = 16_000;
-const SPEECH_LEVEL = 0.015;
+const MICROPHONE = { speechLevel: 0.015, strictFactor: 3 };
 const END_SILENCE_MS = 700;
 const MIN_SPEECH_MS = 250;
 const LEAD_IN_MS = 300;
@@ -22,13 +22,19 @@ export class VoiceTurnDetector {
   private totalMs = 0;
   private started = false;
 
+  constructor(private readonly sensitivity: { speechLevel: number; strictFactor: number } = MICROPHONE) {}
+
+  get isSpeaking(): boolean {
+    return this.speechMs > 0;
+  }
+
   /**
    * `strict` asks for louder speech. Use it while the agent is talking, so that its own voice coming
    * back through the microphone does not interrupt it.
    */
   push(chunk: Float32Array, strict = false): { started: boolean; utterance: Float32Array | null } {
     const ms = toMs(chunk.length);
-    const isSpeech = audioLevel(chunk) >= SPEECH_LEVEL * (strict ? 3 : 1);
+    const isSpeech = audioLevel(chunk) >= this.sensitivity.speechLevel * (strict ? this.sensitivity.strictFactor : 1);
     this.chunks.push(chunk);
     this.totalMs += ms;
 

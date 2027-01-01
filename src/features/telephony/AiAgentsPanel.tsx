@@ -3,6 +3,7 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
 import { AiVoiceChecks } from './AiVoiceChecks';
+import { CallWithAi, RecentAiCalls } from './CallWithAi';
 import { TalkToAgent } from './TalkToAgent';
 
 type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
@@ -36,6 +37,8 @@ interface AgentsResponse {
   agencies: { id: string; name: string }[];
   publishBlocker: string;
   voiceReady: boolean;
+  /** The Vobiz number that customers see, if the user may place calls. */
+  callerId: string | null;
   voices: { id: string; label: string; language: Language; gender: 'female' | 'male' }[];
 }
 
@@ -83,6 +86,7 @@ export function AiAgentsPanel() {
   const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [talking, setTalking] = useState<Agent | null>(null);
+  const [calling, setCalling] = useState<Agent | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   useEffect(() => () => player.current?.pause(), []);
@@ -162,10 +166,10 @@ export function AiAgentsPanel() {
       )}
       {data && (
         <Card className="border-warning/40 bg-warning-soft p-4 text-xs text-warning-fg">
-          <p className="font-semibold">You can talk to an agent here, but not publish it for calls</p>
+          <p className="font-semibold">AI calls go through Vobiz. AI agents cannot use your SIM device yet</p>
           <p className="mt-1">{data.publishBlocker}</p>
           {!data.voiceReady && (
-            <p className="mt-1 font-semibold">To talk to an agent, add SARVAM_API_KEY in Render, under Environment.</p>
+            <p className="mt-1 font-semibold">To use the AI voice, add SARVAM_API_KEY in Render, under Environment.</p>
           )}
         </Card>
       )}
@@ -194,6 +198,9 @@ export function AiAgentsPanel() {
                 <Button size="sm" disabled={!data.voiceReady} onClick={() => setTalking(a)}>
                   Talk
                 </Button>
+                <Button size="sm" disabled={!data.voiceReady} onClick={() => setCalling(a)}>
+                  Call with AI
+                </Button>
                 <Button size="sm" variant="outline" disabled title={data.publishBlocker}>
                   Publish
                 </Button>
@@ -210,6 +217,11 @@ export function AiAgentsPanel() {
       </Card>
 
       {talking && <TalkToAgent key={talking.id} agent={talking} onClose={() => setTalking(null)} />}
+
+      {calling && (
+        <CallWithAi key={calling.id} agent={calling} callerId={data?.callerId ?? null} onClose={() => setCalling(null)} />
+      )}
+      {data && <RecentAiCalls refreshKey={calling?.id ?? ''} />}
 
       {data && <AiVoiceChecks voiceReady={data.voiceReady} />}
 
