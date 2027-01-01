@@ -24,7 +24,7 @@ export function applyAppearanceToDom(appearance: AppearanceMode = 'light'): void
   const meta = document.querySelector('meta[name="theme-color"]:not([media])') ||
     document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', isDark ? '#0B0B0D' : CLEAN_DAYLIGHT_THEME.metaThemeColor);
+    meta.setAttribute('content', CLEAN_DAYLIGHT_THEME.metaThemeColor);
   }
 }
 

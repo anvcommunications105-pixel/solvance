@@ -1,55 +1,45 @@
 import { useState } from 'react';
-import { Bell, ChevronLeft, Phone } from 'lucide-react';
+import { ArrowLeft, Bell, Search } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useAuthStore } from '@/store/useAuthStore';
+import { NAV_GROUPS } from '@/components/layout/navConfig';
 import { useRealtimeStore } from '@/store/useRealtimeStore';
-import { useTelephonyStore } from '@/store/useTelephonyStore';
 import { apiFetch } from '@/services/api';
 import { NotificationItem } from '@/types';
 import { formatTimeAgo, cn } from '@/lib/utils';
 import { triggerHaptic } from '@/hooks/useAppMode';
 import { MobileBottomSheet } from './BottomSheet';
 
-const ROOT_TITLES: Record<string, string> = {
+const EXTRA_TITLES: Record<string, string> = {
   '/': 'Home',
-  '/allocations': 'Allocation',
-  '/smart-obd': 'Calls',
-  '/call-logs': 'Call Logs',
-  '/reports': 'Reports',
-  '/more': 'More',
-  '/analysis': 'Analysis',
-  '/search-ac': 'Search AC',
-  '/search-cr': 'Search CR',
-  '/field-work': 'Field Work',
-  '/tasks': 'Tasks',
-  '/payments': 'Payments',
-  '/supervisor-board': 'Supervisor Board',
-  '/history': 'History',
-  '/my-employees': 'My Employees',
-  '/voice-credits': 'Voice Credits',
-  '/telephony-settings': 'Telephony',
-  '/ai-voice-agent': 'AI Voice Agent',
-  '/portfolio-settings': 'Portfolio Settings',
+  '/more': 'Menu',
+  '/dashboard/accounts': 'Filtered accounts',
+  '/allocations': 'Accounts',
 };
 
-const ROOT_TAB_PATHS = new Set(['/', '/allocations', '/smart-obd', '/reports']);
+const ROOT_PATHS = new Set(['/', '/allocations', '/tasks', '/more']);
+
+/** The name of a screen, as the menu shows it. */
+function titleOf(pathname: string): string {
+  if (EXTRA_TITLES[pathname]) return EXTRA_TITLES[pathname];
+  const items = NAV_GROUPS.flatMap((g) => g.items);
+  const entry =
+    items.find((i) => i.path === pathname) ??
+    items.flatMap((i) => i.children ?? []).find((c) => c.path === pathname) ??
+    items.find((i) => i.path !== '/' && pathname.startsWith(`${i.path}/`));
+  // History entries are numbered, such as "02 Call History".
+  return entry?.label.replace(/^\d+ /, '') ?? 'Solvance';
+}
 
 export function MobileHeader() {
   const location = useLocation();
   const navigate = useNavigate();
-  const user = useAuthStore((s) => s.user);
   const badgeCounts = useRealtimeStore((s) => s.badgeCounts);
   const setBadgeCounts = useRealtimeStore((s) => s.setBadgeCounts);
-  const sipStatus = useTelephonyStore((s) => s.sipStatus);
-  const setSoftphoneOpen = useTelephonyStore((s) => s.setSoftphoneOpen);
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
-  const isRootTab = ROOT_TAB_PATHS.has(location.pathname);
-  const title =
-    ROOT_TITLES[location.pathname] ||
-    (location.pathname.startsWith('/portfolio-settings') ? 'Portfolio Settings' : 'Solvance');
+  const isRoot = ROOT_PATHS.has(location.pathname);
 
   const openNotifications = async () => {
     triggerHaptic();
@@ -70,75 +60,50 @@ export function MobileHeader() {
     <>
       <header
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
-        className="sticky top-0 z-30 border-b border-border/60 bg-[var(--glass-bg)] backdrop-blur-[20px] backdrop-saturate-[180%] supports-[not(backdrop-filter:blur(1px))]:bg-bg-surface"
+        className="sticky top-0 z-30 bg-navy-900 text-white shadow-[0_2px_8px_rgba(11,42,47,0.25)]"
       >
-        <div className="flex h-12 items-center justify-between gap-2 px-4">
-          <div className="flex w-10 shrink-0 items-center justify-start">
-            {!isRootTab && (
-              <button
-                type="button"
-                aria-label="Go back"
-                onClick={() => {
-                  triggerHaptic();
-                  navigate(-1);
-                }}
-                className="flex h-10 w-10 -ml-2 items-center justify-center rounded-full text-primary active:scale-95"
-              >
-                <ChevronLeft className="h-6 w-6" strokeWidth={2} />
-              </button>
+        <div className="flex h-14 items-center gap-1 pl-2 pr-1.5">
+          {isRoot ? (
+            <img src="/brand/solvance-icon.svg" alt="" className="ml-1.5 mr-1.5 h-8 w-8 rounded-lg" />
+          ) : (
+            <button
+              type="button"
+              aria-label="Go back"
+              onClick={() => {
+                triggerHaptic();
+                // Opened from a link or the home screen, there is no earlier screen to go back to.
+                if (location.key === 'default') navigate('/more');
+                else navigate(-1);
+              }}
+              className="flex h-11 w-11 items-center justify-center rounded-full active:bg-white/10"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          )}
+          <h1 className="min-w-0 flex-1 truncate text-[18px] font-semibold">{titleOf(location.pathname)}</h1>
+          <div id="app-bar-actions" className="flex" />
+          <button
+            type="button"
+            aria-label="Search accounts"
+            onClick={() => {
+              triggerHaptic();
+              navigate('/search-ac');
+            }}
+            className="flex h-11 w-11 items-center justify-center rounded-full active:bg-white/10"
+          >
+            <Search className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Notifications"
+            onClick={() => void openNotifications()}
+            className="relative flex h-11 w-11 items-center justify-center rounded-full active:bg-white/10"
+          >
+            <Bell className="h-5 w-5" />
+            {badgeCounts.notifications > 0 && (
+              <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-navy-900" />
             )}
-          </div>
-
-          <h1 className="min-w-0 flex-1 truncate text-center text-[16px] font-semibold tracking-tight text-text">
-            {title}
-          </h1>
-
-          <div className="flex shrink-0 items-center justify-end gap-1">
-            <button
-              type="button"
-              aria-label="Open Softphone"
-              onClick={() => {
-                triggerHaptic();
-                setSoftphoneOpen(true);
-              }}
-              className="relative flex h-10 items-center gap-1.5 rounded-full bg-[#0B2A2F] px-2.5 text-xs font-semibold text-white active:scale-95"
-            >
-              <Phone className="h-3.5 w-3.5" strokeWidth={2} />
-              <span>Call</span>
-              <span
-                className={cn(
-                  'h-2 w-2 rounded-full',
-                  sipStatus === 'registered'
-                    ? 'bg-[var(--ptp)]'
-                    : sipStatus === 'error'
-                      ? 'bg-red-400'
-                      : 'bg-amber-400',
-                )}
-              />
-            </button>
-            <button
-              type="button"
-              aria-label="Notifications"
-              onClick={() => void openNotifications()}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full text-text active:scale-95"
-            >
-              <Bell className="h-5 w-5" strokeWidth={1.75} />
-              {badgeCounts.notifications > 0 && (
-                <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-danger ring-2 ring-bg-surface" />
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Open More & Settings"
-              onClick={() => {
-                triggerHaptic();
-                navigate('/more');
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white active:scale-95"
-            >
-              {user?.avatarInitials || 'SA'}
-            </button>
-          </div>
+          </button>
         </div>
       </header>
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Camera, FolderDown, MapPin, RefreshCw, Search, X } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
 import { apiFetch } from '@/services/api';
 import { CustomerFieldStatus, FieldVisitListItem, FieldWorkSummary } from '@/types';
 import { ExportButton, ExportsPanel } from './ExportButton';
@@ -197,6 +198,7 @@ export function FeedbackTab({
       </div>
 
       {/* Filter Bar */}
+      <FilterPanel>
       <Card className="space-y-3 p-4 text-xs">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
           <div>
@@ -327,6 +329,7 @@ export function FeedbackTab({
           </div>
         )}
       </Card>
+      </FilterPanel>
 
       {showExportsPanel && <ExportsPanel refreshTick={exportsRefreshTick} />}
 

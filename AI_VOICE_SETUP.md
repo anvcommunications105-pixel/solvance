@@ -34,6 +34,8 @@ Each conversation uses Sarvam credit. `python sarvam_hello.py` makes one small c
 2. In the menu, open **AI Voice Agent**. In the dialer, choose the agent, enter the number and confirm that the person agreed to an automated call.
 3. Follow the call live. **End call** hangs up.
 
+Admins and managers can also call from any page: open the softphone and choose the **AI Agent** tab. Minimising the softphone does not end the call.
+
 The server needs `PUBLIC_BASE_URL` with the https address of the site, the Vobiz settings and `SARVAM_API_KEY`.
 
 - The agent always says first that it is an automated assistant, and confirms who it is speaking to before naming the reason for the call.

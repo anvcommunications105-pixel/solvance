@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Delete, Phone, PhoneOff } from 'lucide-react';
 import { Badge, Button, Card, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useUsbIvrStore } from '@/store/useUsbIvrStore';
 
 interface AiCall {
@@ -19,7 +20,7 @@ interface AiCall {
   outcome?: string | null;
 }
 
-const STATUS: Record<AiCall['status'], string> = { dialing: 'Ringing', talking: 'Talking', ended: 'Ended' };
+export const STATUS: Record<AiCall['status'], string> = { dialing: 'Ringing', talking: 'Talking', ended: 'Ended' };
 const END_REASONS: Record<string, string> = {
   completed: 'The agent finished the conversation.',
   customer_hung_up: 'The customer hung up.',
@@ -34,7 +35,7 @@ const END_REASONS: Record<string, string> = {
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.');
 
-function CallDetails({ call, agentLabel }: { call: AiCall; agentLabel: string }) {
+export function CallDetails({ call, agentLabel }: { call: AiCall; agentLabel: string }) {
   return (
     <div className="space-y-2 text-xs">
       {call.endReason && <p className="text-text-muted">{END_REASONS[call.endReason] ?? call.endReason}</p>}
@@ -59,31 +60,15 @@ function CallDetails({ call, agentLabel }: { call: AiCall; agentLabel: string })
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '0'];
 
-/** Places an AI call and follows it live. */
-export function AiDialer({
-  agents,
-  agentId,
-  onAgentChange,
-  voiceReady,
-  callerId,
-  onCallChange,
-}: {
-  agents: { id: string; name: string; maxDurationMin: number }[];
-  agentId: string;
-  onAgentChange: (id: string) => void;
-  voiceReady: boolean;
-  callerId: string | null;
-  /** Called when a call starts, ends or gets its summary. */
-  onCallChange: () => void;
-}) {
-  const [phone, setPhone] = useState('');
-  const [consent, setConsent] = useState(false);
+/**
+ * Starts, follows and ends one AI call. Picks up a call of this user that is already running, so closing the
+ * softphone or reloading the page does not lose it.
+ */
+export function useAiCall(onCallChange?: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [call, setCall] = useState<AiCall | null>(null);
-  const usbSelected = useUsbIvrStore((st) => st.provider === 'usb_ivr');
-  const selectProvider = useUsbIvrStore((st) => st.selectProvider);
-  const agent = agents.find((x) => x.id === agentId) ?? agents[0];
+  const userName = useAuthStore((st) => st.user?.name);
   const active = call !== null && call.status !== 'ended';
   const callId = call?.id;
   const waitingForSummary = call?.status === 'ended' && !call.summary && call.transcript.some((l) => l.role === 'user');
@@ -107,7 +92,21 @@ export function AiDialer({
   }, [callId, active, waitingForSummary]);
 
   useEffect(() => {
-    if (callId) onCallChange();
+    let cancelled = false;
+    apiFetch<{ calls: AiCall[] }>('/ai-agents/calls')
+      .then(({ calls }) => {
+        const running = calls.find((c) => c.status !== 'ended' && c.startedBy === userName);
+        if (running && !cancelled) setCall((current) => current ?? running);
+      })
+      // The call history shows loading errors.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [userName]);
+
+  useEffect(() => {
+    if (callId) onCallChange?.();
   }, [callId, call?.status, call?.summary, onCallChange]);
 
   const run = async (work: () => Promise<void>) => {
@@ -124,6 +123,42 @@ export function AiDialer({
   const post = (path: string, body: object = {}) =>
     run(async () => setCall((await apiFetch<{ call: AiCall }>(path, { method: 'POST', body: JSON.stringify(body) })).call));
 
+  return {
+    call,
+    active,
+    busy,
+    error,
+    run,
+    start: (agentId: string, phone: string, consentConfirmed: boolean) => post(`/ai-agents/${agentId}/call`, { phone, consentConfirmed }),
+    clear: () => setCall(null),
+    end: () => (call ? post(`/ai-agents/calls/${call.id}/end`) : Promise.resolve()),
+  };
+}
+
+/** Places an AI call and follows it live. */
+export function AiDialer({
+  agents,
+  agentId,
+  onAgentChange,
+  voiceReady,
+  callerId,
+  onCallChange,
+}: {
+  agents: { id: string; name: string; maxDurationMin: number }[];
+  agentId: string;
+  onAgentChange: (id: string) => void;
+  voiceReady: boolean;
+  callerId: string | null;
+  /** Called when a call starts, ends or gets its summary. */
+  onCallChange: () => void;
+}) {
+  const [phone, setPhone] = useState('');
+  const [consent, setConsent] = useState(false);
+  const { call, active, busy, error, run, start, end } = useAiCall(onCallChange);
+  const usbSelected = useUsbIvrStore((st) => st.provider === 'usb_ivr');
+  const selectProvider = useUsbIvrStore((st) => st.selectProvider);
+  const agent = agents.find((x) => x.id === agentId) ?? agents[0];
+
   return (
     <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
       <Card className="space-y-4 p-4">
@@ -138,7 +173,7 @@ export function AiDialer({
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void post(`/ai-agents/${agent.id}/call`, { phone, consentConfirmed: consent });
+              void start(agent.id, phone, consent);
             }}
           >
             <select
@@ -181,7 +216,7 @@ export function AiDialer({
               </div>
             )}
             {active && call ? (
-              <Button variant="danger" className="w-full" disabled={busy} onClick={() => void post(`/ai-agents/calls/${call.id}/end`)}>
+              <Button variant="danger" className="w-full" disabled={busy} onClick={() => void end()}>
                 <PhoneOff className="h-4 w-4" /> End call
               </Button>
             ) : (

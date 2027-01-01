@@ -24,6 +24,14 @@ export function formatCompactCurrency(amount: number): string {
   return `₹${amount}`;
 }
 
+/** A cell of a report with unknown columns. Turns machine timestamps into local date and time. */
+export function formatCell(value: unknown): string {
+  const text = String(value ?? '—');
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(text) && !Number.isNaN(Date.parse(text))
+    ? new Date(text).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+    : text;
+}
+
 export function formatTimeAgo(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diffSec < 60) return `${diffSec}s ago`;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Plus, RefreshCw, Wrench } from 'lucide-react';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge, Button, Card, EmptyState, FloatingInput, Skeleton } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
@@ -202,6 +203,7 @@ export function InvoicesPage() {
       )}
 
       {/* Filters */}
+      <FilterPanel>
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <input
@@ -236,6 +238,7 @@ export function InvoicesPage() {
           </select>
         </div>
       </Card>
+      </FilterPanel>
 
       <Card className="p-5">
         {loading ? (

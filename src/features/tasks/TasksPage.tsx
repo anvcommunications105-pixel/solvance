@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Phone, RotateCcw, Search } from 'lucide-react';
+import { FilterPanel } from '@/components/mobile/FilterPanel';
+import { ResponsiveCardList } from '@/components/mobile/ResponsiveCardList';
+import { useAppMode } from '@/hooks/useAppMode';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@/components/ui/Primitives';
 import { AccountDetailDrawer } from '@/components/drawers/AccountDetailDrawer';
@@ -31,6 +34,7 @@ export function TasksPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
+  const { isMobileApp } = useAppMode();
   const addToast = useUIStore((s) => s.addToast);
   const { setSoftphoneOpen } = useTelephonyStore();
 
@@ -155,6 +159,13 @@ export function TasksPage() {
     }
   };
 
+  const openTask = (t: FollowUpTask) => {
+    setSelectedTask(t);
+    setRescheduleDate(t.dueDate);
+    setRescheduleTime(t.dueTime || '10:00');
+    setUpdateRemarks(t.remarks);
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -165,7 +176,7 @@ export function TasksPage() {
       />
 
       {/* Quick Sub-list Switcher */}
-      <div className="flex flex-wrap gap-2">
+      <div className="app-tabs app-scroll-row flex flex-wrap gap-2">
         {(Object.keys(LIST_META) as FollowUpTaskType[]).map((k) => (
           <Button
             key={k}
@@ -179,6 +190,7 @@ export function TasksPage() {
       </div>
 
       {/* Filters */}
+      <FilterPanel>
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           <div>
@@ -266,6 +278,7 @@ export function TasksPage() {
           </div>
         </div>
       </Card>
+      </FilterPanel>
 
       {/* Flow vs Vintage Deduplicated KPI Summary */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -296,6 +309,18 @@ export function TasksPage() {
             title={`No ${activeType} follow-up tasks found`}
             description="Adjust your date or filter criteria, or record follow-up feedback on an assigned account."
           />
+        ) : isMobileApp ? (
+          <ResponsiveCardList
+            items={tasks.map((t) => ({
+              id: t.id,
+              primary: `${t.customerFirstName} ${t.customerLastName || ''}`.trim(),
+              secondary: `${t.accountNumber} • ${t.portfolioName}`,
+              meta: `Due ${t.dueDate} ${t.dueTime} • ${t.assignedToName}`,
+              status: t.status,
+              statusVariant: t.status === 'Completed' ? 'success' : t.status === 'Broken' ? 'danger' : 'warning',
+              onClick: () => openTask(t),
+            }))}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1050px] text-left text-xs">
@@ -320,12 +345,7 @@ export function TasksPage() {
                 {tasks.map((t) => (
                   <tr
                     key={t.id}
-                    onClick={() => {
-                      setSelectedTask(t);
-                      setRescheduleDate(t.dueDate);
-                      setRescheduleTime(t.dueTime || '10:00');
-                      setUpdateRemarks(t.remarks);
-                    }}
+                    onClick={() => openTask(t)}
                     className="cursor-pointer hover:bg-bg-muted/50"
                   >
                     <td className="py-2.5 pr-3 font-mono text-[11px]">{t.id}</td>
@@ -383,7 +403,7 @@ export function TasksPage() {
                 {isAdminReadOnly ? ' • Read-only (Admin cannot mutate employee tasks)' : ''}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" onClick={() => setDrawerAccount(selectedTask.accountNumber)}>
                 Open Account History
               </Button>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Delete,
   Grid3X3,
   Lock,
   Mic,
@@ -15,7 +14,6 @@ import {
   RotateCcw,
   Signal,
   Volume2,
-  X,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui/Primitives';
 import { ApiError, apiFetch } from '@/services/api';
@@ -36,26 +34,13 @@ import {
   VobizNumberOption,
 } from '@/store/useTelephonyStore';
 import { useUsbIvrStore } from '@/store/useUsbIvrStore';
-import { ProviderSwitch, UsbIncomingPopup, UsbIvrPanel } from './UsbIvrPanel';
+import { AiSoftphonePanel } from './AiSoftphonePanel';
+import { DIAL_KEYS, DialKeypad, DialNumberInput } from './DialPad';
+import { SoftphoneTab, SoftphoneTabs, UsbIncomingPopup, UsbIvrPanel } from './UsbIvrPanel';
 import { useAppMode } from '@/hooks/useAppMode';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { formatCurrency } from '@/lib/utils';
-
-const DIAL_KEYS: { digit: string; sub?: string }[] = [
-  { digit: '1' },
-  { digit: '2', sub: 'ABC' },
-  { digit: '3', sub: 'DEF' },
-  { digit: '4', sub: 'GHI' },
-  { digit: '5', sub: 'JKL' },
-  { digit: '6', sub: 'MNO' },
-  { digit: '7', sub: 'PQRS' },
-  { digit: '8', sub: 'TUV' },
-  { digit: '9', sub: 'WXYZ' },
-  { digit: '*' },
-  { digit: '0', sub: '+' },
-  { digit: '#' },
-];
 
 const MIC_STORAGE_KEY = 'solvance_mic_device_id';
 const SPEAKER_STORAGE_KEY = 'solvance_speaker_device_id';
@@ -106,6 +91,15 @@ export function SoftphoneWidget() {
   const usbSelected = useUsbIvrStore((s) => s.provider === 'usb_ivr');
   const usbAvailable = useUsbIvrStore((s) => Boolean(s.overview?.usbAvailable));
   const usbConnected = useUsbIvrStore((s) => s.connection === 'connected');
+
+  // The server allows the same roles to start AI calls.
+  const canUseAi = useAuthStore((s) => ['Super Admin', 'Agency Admin', 'Admin', 'Manager'].includes(s.user?.role ?? ''));
+  const [aiTab, setAiTab] = useState(false);
+  const aiSelected = aiTab && canUseAi && !usbSelected;
+  const selectTab = async (tab: SoftphoneTab) => {
+    await useUsbIvrStore.getState().selectProvider(tab === 'usb_ivr' ? 'usb_ivr' : 'vobiz');
+    setAiTab(tab === 'ai');
+  };
 
   useEffect(() => {
     if (!isSessionActive) return;
@@ -854,12 +848,12 @@ export function SoftphoneWidget() {
                     )}
                   </div>
                   <p className="mt-0.5 text-[10px] font-medium text-slate-400">
-                    {usbSelected ? 'Physical SIM (USB IVR)' : 'VoBiz WebRTC'}
+                    {usbSelected ? 'Physical SIM (USB IVR)' : aiSelected ? 'AI voice agent' : 'VoBiz WebRTC'}
                   </p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {!usbSelected && (sipStatus === 'error' || sipStatus === 'unregistered') && lastEndpointRef.current && (
+                {!usbSelected && !aiSelected && (sipStatus === 'error' || sipStatus === 'unregistered') && lastEndpointRef.current && (
                   <button
                     type="button"
                     aria-label="Reconnect softphone"
@@ -898,8 +892,15 @@ export function SoftphoneWidget() {
               </div>
             </div>
 
-            {(usbAvailable || usbSelected) && <ProviderSwitch disabled={Boolean(activeCall)} />}
-            {!usbSelected && <div className="mt-2.5 flex items-center justify-between gap-2">
+            {(usbAvailable || usbSelected || canUseAi) && (
+              <SoftphoneTabs
+                tabs={['vobiz', ...(usbAvailable || usbSelected ? (['usb_ivr'] as const) : []), ...(canUseAi ? (['ai'] as const) : [])]}
+                selected={usbSelected ? 'usb_ivr' : aiSelected ? 'ai' : 'vobiz'}
+                disabled={Boolean(activeCall)}
+                onSelect={(tab) => void selectTab(tab)}
+              />
+            )}
+            {!usbSelected && (!aiSelected || activeCall) && <div className="mt-2.5 flex items-center justify-between gap-2">
               <span
                 title={sipError || sipStatus}
                 className={`inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-navy-800/90 px-2.5 py-1 text-[11px] font-medium ${
@@ -1129,6 +1130,8 @@ export function SoftphoneWidget() {
                   Hang Up
                 </Button>
               </div>
+            ) : aiSelected ? (
+              <AiSoftphonePanel phone={dialInput} onPhoneChange={setDialInput} large={isMobileApp} />
             ) : (
               /* Manual Dial Pad */
               <div className="flex flex-1 flex-col justify-between gap-3.5">
@@ -1229,36 +1232,7 @@ export function SoftphoneWidget() {
                     )}
                   </div>
 
-                  <div className="relative">
-                    <input
-                      type="tel"
-                      value={dialInput}
-                      onChange={(e) => setDialInput(e.target.value)}
-                      placeholder="Enter 10-digit or +91..."
-                      aria-label="Phone number to dial"
-                      className="min-h-[50px] w-full rounded-xl border border-border bg-bg-muted px-3.5 pr-16 font-mono text-base font-semibold tabular-nums tracking-wide text-text placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-text-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    />
-                    {dialInput && (
-                      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setDialInput((prev) => prev.slice(0, -1))}
-                          aria-label="Backspace digit"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-surface hover:text-text"
-                        >
-                          <Delete className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDialInput('')}
-                          aria-label="Clear number"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-bg-surface hover:text-text"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <DialNumberInput value={dialInput} onChange={setDialInput} />
 
                   {dialError && (
                     <div
@@ -1289,27 +1263,7 @@ export function SoftphoneWidget() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {DIAL_KEYS.map(({ digit, sub }) => (
-                      <button
-                        key={digit}
-                        type="button"
-                        onClick={() => setDialInput((prev) => `${prev}${digit}`)}
-                        className={
-                          isMobileApp
-                            ? 'flex min-h-[60px] flex-col items-center justify-center rounded-2xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-all hover:border-primary/40 hover:bg-bg-muted active:scale-95'
-                            : 'flex h-12 flex-col items-center justify-center rounded-xl border border-border bg-bg-surface font-semibold text-text shadow-2xs transition-all hover:border-primary/40 hover:bg-bg-muted active:scale-[0.97]'
-                        }
-                      >
-                        <span className="text-base font-bold leading-none">{digit}</span>
-                        {sub && (
-                          <span className="mt-1 text-[9px] font-semibold tracking-widest text-text-placeholder">
-                            {sub}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
+                  <DialKeypad large={isMobileApp} onDigit={(digit) => setDialInput((prev) => `${prev}${digit}`)} />
                 </div>
 
                 <div className="space-y-3 pt-1">

@@ -21,7 +21,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       danger: 'bg-danger text-white hover:opacity-90 disabled:opacity-50',
     };
     const sizes = {
-      sm: 'min-h-[36px] px-3 text-xs rounded-lg',
+      sm: 'min-h-[36px] px-3 text-xs rounded-lg max-md:min-h-[42px] max-md:px-3.5 max-md:text-[13px]',
       md: 'min-h-[44px] px-4 text-sm rounded-control',
       lg: 'min-h-[48px] px-5 text-base rounded-control',
     };
@@ -48,7 +48,7 @@ export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
       <div
         ref={ref}
         className={cn(
-          'rounded-card border border-border bg-bg-surface shadow-soft transition-colors',
+          'app-card rounded-card border border-border bg-bg-surface shadow-soft transition-colors',
           className,
         )}
         {...props}
@@ -166,7 +166,7 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-bg-surface/50 px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-card border border-dashed border-border bg-bg-surface/50 px-6 py-12 text-center max-md:border-0 max-md:px-3 max-md:py-8">
       <Info className="mb-3 h-10 w-10 text-text-muted" />
       <h3 className="text-base font-semibold text-text">{title}</h3>
       <p className="mt-1 max-w-md text-sm text-text-muted">{description}</p>
@@ -337,7 +337,7 @@ export function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-[60] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
+      className="fixed bottom-4 right-4 z-[60] max-md:bottom-24 max-md:right-0 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
     >
       {toasts.map((t) => {
         const Icon =

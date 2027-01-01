@@ -70,6 +70,110 @@
   border-color: var(--glass-border);
 }
 
+/* Phone view (body.app-mode, below 768px) */
+
+/* Rows of tabs, filters and buttons slide sideways instead of filling several lines. */
+body.app-mode .app-scroll-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+body.app-mode .app-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+body.app-mode .app-scroll-row > * {
+  flex-shrink: 0;
+}
+body.app-mode .app-scroll-row > div {
+  flex-wrap: nowrap;
+}
+/* Runs to the edge of the screen, so a cut-off item shows that there is more. */
+body.app-mode .app-page-actions .app-scroll-row,
+body.app-mode .app-tabs {
+  margin-right: -0.875rem;
+  padding-right: 0.875rem;
+}
+
+/* Comfortable to touch. Phones zoom in on fields with text below 16px. */
+body.app-mode main :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'])),
+body.app-mode [role='dialog'] :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'])) {
+  min-height: 46px;
+  font-size: 16px;
+}
+body.app-mode main :is(input[type='checkbox'], input[type='radio']) {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+body.app-mode .app-card:is(.p-5, .p-6) {
+  padding: 1rem;
+}
+/* A card around a list of cards would only take away width. */
+body.app-mode .app-card:has([data-card-table], [data-card-list]) {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* One table row becomes one card. useCardTables.ts sets the attributes. */
+body.app-mode table[data-card-table] {
+  display: block;
+  min-width: 0;
+  font-size: 13px;
+}
+body.app-mode table[data-card-table] thead {
+  display: none;
+}
+body.app-mode table[data-card-table] tbody {
+  display: grid;
+  gap: 0.625rem;
+  border: 0;
+}
+body.app-mode table[data-card-table] tbody:empty::after {
+  content: 'Nothing here yet';
+  padding: 1rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+body.app-mode table[data-card-table] tr {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.625rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--surface);
+  padding: 0.75rem 0.875rem;
+}
+body.app-mode table[data-card-table] td {
+  display: block;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body.app-mode table[data-card-table] td:not([data-label=''])::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: 0.125rem;
+  color: var(--muted-foreground);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+}
+body.app-mode table[data-card-table] td:is(:first-child, [colspan], :has(button)) {
+  grid-column: 1 / -1;
+}
+body.app-mode table[data-card-table] td select {
+  width: 100%;
+}
+body.app-mode table[data-card-table] td:first-child {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
