@@ -43,6 +43,7 @@ import { createTelephonyProvider, startRecordingFallbackSync } from './telephony
 import { createVobizWebhookRouter } from './telephony/webhooks.ts';
 import { createUsbIvrRouter } from './telephony/usbIvr/routes.ts';
 import { AiCalls } from './telephony/aiAgents/calls.ts';
+import { createDograhWebhookRouter } from './telephony/aiAgents/dograhCalls.ts';
 import { createAiAgentsRouter } from './telephony/aiAgents/routes.ts';
 import { createCallLogsRouter, createDidRouter, createTelephonyRouter } from './telephony/routes.ts';
 
@@ -199,6 +200,7 @@ aiCalls.attach(server);
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/usb-ivr', createUsbIvrRouter());
+app.use('/api/webhooks/dograh', createDograhWebhookRouter());
 app.use('/api/ai-agents', createAiAgentsRouter(aiCalls));
 app.use('/api', onboardingRoutes);
 app.use('/api/dashboard', authenticate, requireActiveSubscription, dashboardRoutes);

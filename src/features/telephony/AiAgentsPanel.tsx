@@ -3,7 +3,7 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
 import { AiVoiceChecks } from './AiVoiceChecks';
-import { AiCallHistory, AiDialer } from './CallWithAi';
+import { AiCallHistory, AiDialer, DograhStatus, Engine, ENGINES } from './CallWithAi';
 import { TalkToAgent } from './TalkToAgent';
 
 type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
@@ -25,6 +25,8 @@ interface AgentConfig {
   followUpRules: string;
   outcomes: string[];
   maxDurationMin: number;
+  engine?: Engine;
+  dograhWorkflowUuid?: string;
 }
 interface Agent extends AgentConfig {
   id: string;
@@ -39,6 +41,7 @@ interface AgentsResponse {
   voiceReady: boolean;
   /** The Vobiz number that customers see, if the user may place calls. */
   callerId: string | null;
+  dograhEnabled: boolean;
   voices: { id: string; label: string; language: Language; gender: 'female' | 'male' }[];
 }
 
@@ -77,12 +80,15 @@ const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
   followUpRules: '',
   outcomes: ['PTP', 'CBK', 'PAID', 'WRONG_NUMBER', 'REFUSED', 'DISPUTE', 'OPT_OUT'],
   maxDurationMin: 5,
+  engine: 'builtin',
+  dograhWorkflowUuid: '',
 };
 
 export function AiAgentsPanel() {
   const addToast = useUIStore((s) => s.addToast);
   const [data, setData] = useState<AgentsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dograh, setDograh] = useState<DograhStatus | null>(null);
   const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [talking, setTalking] = useState<Agent | null>(null);
@@ -103,6 +109,15 @@ export function AiAgentsPanel() {
     }
   }, []);
   useEffect(() => void load(), [load]);
+
+  const needsDograh = draft?.engine === 'dograh' || Boolean(data?.agents.some((a) => a.engine === 'dograh'));
+  useEffect(() => {
+    if (!needsDograh) return;
+    apiFetch<DograhStatus>('/ai-agents/dograh-status')
+      .then(setDograh)
+      .catch(() => setDograh({ ready: false, message: 'Solvance could not check Dograh. Reload the page to try again.' }));
+  }, [needsDograh]);
+  const canCall = (a: Agent) => (a.engine === 'dograh' ? Boolean(dograh?.ready) : Boolean(data?.voiceReady));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,6 +189,7 @@ export function AiAgentsPanel() {
             agentId={callingAgentId}
             onAgentChange={setCallingAgentId}
             voiceReady={data.voiceReady}
+            dograh={dograh}
             callerId={data.callerId}
             onCallChange={onCallChange}
           />
@@ -206,7 +222,7 @@ export function AiAgentsPanel() {
               <div>
                 <p className="text-sm font-semibold text-text">{a.name}</p>
                 <p className="text-text-muted">
-                  {LANGUAGES[a.language]} • {chosenVoice(a)?.label ?? a.voiceGender} • up to {a.maxDurationMin} min • saved by {a.updatedBy}
+                  {LANGUAGES[a.language]} • {chosenVoice(a)?.label ?? a.voiceGender} • up to {a.maxDurationMin} min • {ENGINES[a.engine ?? 'builtin']} • saved by {a.updatedBy}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -214,7 +230,7 @@ export function AiAgentsPanel() {
                 <Button size="sm" disabled={!data.voiceReady} onClick={() => setTalking(a)}>
                   Talk
                 </Button>
-                <Button size="sm" disabled={!data.voiceReady} onClick={() => {
+                <Button size="sm" disabled={!canCall(a)} onClick={() => {
                   setCallingAgentId(a.id);
                   dialer.current?.scrollIntoView({ behavior: 'smooth' });
                 }}>
@@ -283,7 +299,35 @@ export function AiAgentsPanel() {
               </div>
               <FloatingInput label="Speech rate (0.5 to 2)" type="number" min={0.5} max={2} step={0.1} value={draft.speechRate} onChange={(e) => setDraft({ ...draft, speechRate: Number(e.target.value) })} />
               <FloatingInput label="Maximum call minutes" type="number" min={1} max={30} value={draft.maxDurationMin} onChange={(e) => setDraft({ ...draft, maxDurationMin: Number(e.target.value) })} />
+              <select
+                aria-label="Calling engine"
+                value={draft.engine ?? 'builtin'}
+                onChange={(e) => setDraft({ ...draft, engine: e.target.value as Engine })}
+                className={selectClass}
+              >
+                {Object.entries(ENGINES).map(([id, label]) => (
+                  <option key={id} value={id} disabled={id === 'dograh' && !data?.dograhEnabled && draft.engine !== 'dograh'}>
+                    Calling engine: {label}
+                    {id === 'dograh' && !data?.dograhEnabled && ' (switched off)'}
+                  </option>
+                ))}
+              </select>
+              {draft.engine === 'dograh' && (
+                <FloatingInput
+                  label="Dograh workflow UUID"
+                  required
+                  value={draft.dograhWorkflowUuid ?? ''}
+                  onChange={(e) => setDraft({ ...draft, dograhWorkflowUuid: e.target.value })}
+                />
+              )}
             </div>
+            {draft.engine === 'dograh' && (
+              <p className="text-xs text-text-muted">
+                {dograh && !dograh.ready && `${dograh.message} `}
+                Dograh gets only the phone number, the greeting, the customer name and the agency name. Set the voice, the instructions and the
+                same call limit in Dograh, and publish the agent there.
+              </p>
+            )}
             {TEXT_FIELDS.map(([key, label, rows]) => (
               <label key={key} className="block text-xs font-medium text-text-muted">
                 {label}

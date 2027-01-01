@@ -13,6 +13,7 @@ USB IVR (physical SIM) and AI voice, 1 January 2027. See also [HARDWARE_TEST_REP
 - Connecting to the USB device again after a page reload. Not yet confirmed with the real device
 - Talking to an AI agent in the browser through Sarvam, with interruption. Tested with real Sarvam on a local server, using synthetic customer speech. Real microphone pending
 - AI phone calls through Vobiz, one at a time: live text, interruption, end call, summary. Tested with a simulated phone line and real Sarvam in Marathi. A real call in Marathi worked in both directions on 1 January 2027
+- Dograh as an optional calling engine for each agent, switched off by default. Tested only with a mocked Dograh server. Real call and live server pending
 
 ## Tested with the real device on the live site
 

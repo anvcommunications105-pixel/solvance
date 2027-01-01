@@ -12,14 +12,15 @@ import { escapeXml, isWithinCallingHours, runPreCallChecks } from '../routing.ts
 import { telephonyStore } from '../store.ts';
 import type { TelephonyCallRecord } from '../types.ts';
 import { resolveVoiceRouteAndIdentity, upsertVoiceCostLedgerEntry } from '../voiceRoutingService.ts';
+import { DograhError } from './dograh.ts';
+import { activeDograhCall, placeDograhCall } from './dograhCalls.ts';
 import { AiPhoneCall } from './phoneCall.ts';
 import { summarizeCall } from './sarvam.ts';
-import { AiCallRecord, aiAgentStore, AiVoiceAgent } from './store.ts';
+import { AiCallRecord, aiAgentStore, AiVoiceAgent, MAX_STORED_CALLS } from './store.ts';
 
 export const AI_MEDIA_PATH = '/ai-media';
 const ANSWER_LIMIT_MS = 150_000;
 const STREAM_START_LIMIT_MS = 10_000;
-const MAX_STORED_CALLS = 500;
 const HANGUP_XML = '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Hangup/>\n</Response>';
 
 interface LiveCall {
@@ -47,7 +48,7 @@ export class AiCallError extends Error {
   }
 }
 
-/** Places AI phone calls through Vobiz and connects their audio to the agent. One call at a time. */
+/** Starts AI phone calls, one at a time. Built-in calls go through Vobiz, and their audio is connected to the agent here. */
 export class AiCalls {
   private live: LiveCall | null = null;
 
@@ -67,12 +68,9 @@ export class AiCalls {
     return normalizeToE164(number);
   }
 
-  async start(agent: AiVoiceAgent, user: User, phone: string): Promise<AiCallRecord> {
-    const publicBase = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/$/, '');
-    if (!publicBase.startsWith('https://')) {
-      throw new AiCallError('AI calls need PUBLIC_BASE_URL set to the https address of this site.', 'PUBLIC_URL_REQUIRED', 503);
-    }
-    if (this.live) throw new AiCallError('Another AI call is running. Wait for it to end.', 'AI_CALL_ACTIVE', 409);
+  /** Every rule that an AI call must pass, whichever engine makes it. */
+  private checkAllowed(agent: AiVoiceAgent, user: User, phone: string) {
+    if (this.live || activeDograhCall()) throw new AiCallError('Another AI call is running. Wait for it to end.', 'AI_CALL_ACTIVE', 409);
     const callerId = this.callerIdFor(user);
     if (!callerId) throw new AiCallError('No Vobiz number is assigned to you. Ask your Super Admin.', 'CALLER_ID_REQUIRED', 403);
 
@@ -112,6 +110,28 @@ export class AiCalls {
         a.agencyId === agent.agencyId &&
         (normalizeToE164(a.phone) === to || normalizeToE164(a.altPhone || '') === to),
     );
+    return { to, callerId, route, account };
+  }
+
+  async start(agent: AiVoiceAgent, user: User, phone: string): Promise<AiCallRecord> {
+    if (agent.engine === 'dograh') {
+      const { to, account } = this.checkAllowed(agent, user, phone);
+      telephonyStore.recentCallTimestamps.push(Date.now());
+      try {
+        const record = await placeDograhCall(agent, user, to, account);
+        this.auditStart(agent, user, record);
+        return record;
+      } catch (err) {
+        if (err instanceof DograhError) throw new AiCallError(err.message, err.code, err.status);
+        throw err;
+      }
+    }
+
+    const publicBase = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/$/, '');
+    if (!publicBase.startsWith('https://')) {
+      throw new AiCallError('AI calls need PUBLIC_BASE_URL set to the https address of this site.', 'PUBLIC_URL_REQUIRED', 503);
+    }
+    const { to, callerId, route, account } = this.checkAllowed(agent, user, phone);
     const record: AiCallRecord = {
       id: `aic-${crypto.randomUUID()}`,
       agencyId: agent.agencyId,
@@ -194,17 +214,21 @@ export class AiCalls {
       this.live = null;
       throw new AiCallError(err instanceof Error ? err.message : 'Vobiz did not accept the call.', 'PROVIDER_ERROR', 502);
     }
+    this.auditStart(agent, user, record);
+    aiAgentStore.calls.unshift(record);
+    aiAgentStore.calls.length = Math.min(aiAgentStore.calls.length, MAX_STORED_CALLS);
+    return record;
+  }
+
+  private auditStart(agent: AiVoiceAgent, user: User, record: AiCallRecord): void {
     recordAuditLog({
       userId: user.id,
       userName: user.name,
       action: 'AI_CALL_STARTED',
       entity: 'ai_voice_agent',
       entityId: agent.id,
-      detailsJson: { agencyId: agent.agencyId, callId: record.id, callUuid: record.callUuid, to: record.maskedTo, consentConfirmed: true },
+      detailsJson: { agencyId: agent.agencyId, callId: record.id, callUuid: record.callUuid, engine: record.engine ?? 'builtin', to: record.maskedTo, consentConfirmed: true },
     });
-    aiAgentStore.calls.unshift(record);
-    aiAgentStore.calls.length = Math.min(aiAgentStore.calls.length, MAX_STORED_CALLS);
-    return record;
   }
 
   /** What Vobiz should do when the customer picks up. */

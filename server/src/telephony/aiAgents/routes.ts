@@ -10,7 +10,9 @@ import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { requireVobizSelected } from '../usbIvr/routes.ts';
 import { AiCallError, AiCalls } from './calls.ts';
 import { ChatMessage, isSarvamConfigured, replySentences, SarvamError, speak, transcribe, VOICES } from './sarvam.ts';
-import { AiVoiceAgent, aiAgentStore } from './store.ts';
+import { checkDograh, isDograhEnabled } from './dograh.ts';
+import { expireDograhCalls } from './dograhCalls.ts';
+import { AiVoiceAgent, aiAgentStore, toClientAiCall } from './store.ts';
 
 const text = (max: number) => z.string().trim().max(max).default('');
 
@@ -33,6 +35,9 @@ const agentSchema = z.object({
   followUpRules: text(2000),
   outcomes: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   maxDurationMin: z.number().int().min(1).max(30).default(5),
+  /** Left out by pages loaded before Dograh was added. The saved choice then stays. */
+  engine: z.enum(['builtin', 'dograh']).optional(),
+  dograhWorkflowUuid: z.union([z.string().trim().uuid(), z.literal('')]).optional(),
 });
 
 /** 30 seconds of 16 kHz mono WAV, as base64. */
@@ -75,6 +80,18 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
   const canAccess = (user: User, agent: AiVoiceAgent) =>
     user.role === 'Super Admin' || user.agencyId === agent.agencyId;
 
+  /** All agencies share one Dograh account, so an agency may not use the Dograh agent of another one. */
+  const engineProblem = (agent: Pick<AiVoiceAgent, 'agencyId' | 'engine' | 'dograhWorkflowUuid'>): string | null => {
+    if (agent.engine === 'dograh' && !agent.dograhWorkflowUuid) return 'Enter the workflow UUID of the Dograh agent';
+    const uuid = agent.dograhWorkflowUuid?.toLowerCase();
+    const taken = uuid && aiAgentStore.agents.some((a) => a.agencyId !== agent.agencyId && a.dograhWorkflowUuid?.toLowerCase() === uuid);
+    return taken ? 'This Dograh workflow UUID cannot be used for this agency' : null;
+  };
+  const invalidAgent = (error: z.ZodError) =>
+    error.issues.some((i) => i.path[0] === 'dograhWorkflowUuid')
+      ? 'The Dograh workflow UUID is not valid'
+      : 'A name and a greeting are required';
+
   const audit = (user: User, action: string, agent: AiVoiceAgent) =>
     recordAuditLog({
       userId: user.id,
@@ -96,25 +113,33 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
       voiceReady: isSarvamConfigured(),
       voices: VOICES,
       callerId: calls.callerIdFor(user),
+      dograhEnabled: isDograhEnabled(),
     });
+  });
+
+  router.get('/dograh-status', async (_req, res) => {
+    res.json(await checkDograh());
   });
 
   router.post('/', (req, res) => {
     const user = res.locals.user as User;
     const parsed = agentSchema.safeParse(req.body);
     const agencyId = user.role === 'Super Admin' ? String(req.body?.agencyId || '') : user.agencyId;
-    if (!parsed.success) return void res.status(400).json({ error: 'A name and a greeting are required' });
+    if (!parsed.success) return void res.status(400).json({ error: invalidAgent(parsed.error) });
     if (!agencyId || !mockDb.agencies.some((a) => a.id === agencyId && !a.deletedAt)) {
       return void res.status(400).json({ error: 'Choose the agency for this agent' });
     }
     const agent: AiVoiceAgent = {
       id: `aia-${crypto.randomUUID()}`,
       agencyId,
+      engine: 'builtin',
       ...parsed.data,
       status: 'draft',
       updatedAt: new Date().toISOString(),
       updatedBy: user.name,
     };
+    const problem = engineProblem(agent);
+    if (problem) return void res.status(400).json({ error: problem });
     aiAgentStore.agents.push(agent);
     audit(user, 'AI_AGENT_CREATED', agent);
     res.status(201).json({ agent });
@@ -125,7 +150,9 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
     const agent = aiAgentStore.agents.find((a) => a.id === req.params.id && canAccess(user, a));
     if (!agent) return void res.status(404).json({ error: 'AI agent not found' });
     const parsed = agentSchema.safeParse(req.body);
-    if (!parsed.success) return void res.status(400).json({ error: 'A name and a greeting are required' });
+    if (!parsed.success) return void res.status(400).json({ error: invalidAgent(parsed.error) });
+    const problem = engineProblem({ ...agent, ...parsed.data });
+    if (problem) return void res.status(400).json({ error: problem });
     Object.assign(agent, parsed.data, { updatedAt: new Date().toISOString(), updatedBy: user.name });
     audit(user, 'AI_AGENT_UPDATED', agent);
     res.json({ agent });
@@ -265,11 +292,11 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
     if (!parsed.success) {
       return void res.status(400).json({ error: 'Enter a phone number and confirm that the person agreed to an automated call' });
     }
-    if (!isSarvamConfigured()) {
+    if (agent.engine !== 'dograh' && !isSarvamConfigured()) {
       return void res.status(503).json({ error: 'Add SARVAM_API_KEY in Render to use the AI voice.', code: 'SARVAM_NOT_CONFIGURED' });
     }
     try {
-      res.status(201).json({ call: await calls.start(agent, user, parsed.data.phone) });
+      res.status(201).json({ call: toClientAiCall(await calls.start(agent, user, parsed.data.phone)) });
     } catch (err) {
       if (err instanceof AiCallError) return void res.status(err.status).json({ error: err.message, code: err.code });
       console.error('[AI call] could not start:', err);
@@ -279,24 +306,29 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
 
   router.get('/calls', (_req, res) => {
     const user = res.locals.user as User;
+    expireDograhCalls();
     const own = aiAgentStore.calls.filter((c) => user.role === 'Super Admin' || c.agencyId === user.agencyId);
-    res.json({ calls: own.slice(0, 50) });
+    res.json({ calls: own.slice(0, 50).map(toClientAiCall) });
   });
 
   const findCall = (user: User, id: string) =>
     aiAgentStore.calls.find((c) => c.id === id && (user.role === 'Super Admin' || c.agencyId === user.agencyId));
 
   router.get('/calls/:callId', (req, res) => {
+    expireDograhCalls();
     const call = findCall(res.locals.user as User, req.params.callId);
     if (!call) return void res.status(404).json({ error: 'AI call not found' });
-    res.json({ call });
+    res.json({ call: toClientAiCall(call) });
   });
 
   router.post('/calls/:callId/end', async (req, res) => {
     const call = findCall(res.locals.user as User, req.params.callId);
     if (!call) return void res.status(404).json({ error: 'AI call not found' });
+    if (call.engine === 'dograh') {
+      return void res.status(409).json({ error: 'Dograh has no way to end a call from Solvance.', code: 'DOGRAH_END_UNSUPPORTED' });
+    }
     await calls.end(call.id);
-    res.json({ call });
+    res.json({ call: toClientAiCall(call) });
   });
 
   router.post('/:id/publish', (_req, res) => {

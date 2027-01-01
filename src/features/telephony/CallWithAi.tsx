@@ -17,9 +17,24 @@ interface AiCall {
   transcript: { role: 'user' | 'assistant'; content: string; at: string }[];
   summary?: string;
   outcome?: string | null;
+  engine?: Engine;
+}
+
+export type Engine = 'builtin' | 'dograh';
+export const ENGINES: Record<Engine, string> = { builtin: 'Built-in', dograh: 'Dograh' };
+export interface DograhStatus {
+  ready: boolean;
+  message: string;
 }
 
 const STATUS: Record<AiCall['status'], string> = { dialing: 'Ringing', talking: 'Talking', ended: 'Ended' };
+/** Dograh reports only the end of a call, so this page cannot know whether the phone still rings. */
+const statusLabel = (call: AiCall) =>
+  call.engine === 'dograh' && call.status !== 'ended'
+    ? 'Waiting for the result'
+    : call.endReason === 'result_unknown'
+      ? 'Unknown'
+      : STATUS[call.status];
 const END_REASONS: Record<string, string> = {
   completed: 'The agent finished the conversation.',
   customer_hung_up: 'The customer hung up.',
@@ -29,8 +44,17 @@ const END_REASONS: Record<string, string> = {
   time_limit: 'The call reached its time limit.',
   ai_error: 'The AI voice stopped working, so the call was ended.',
   audio_not_connected: 'The call was answered, but Vobiz did not connect the audio. Ask Vobiz if audio streaming is on for your account.',
+  busy: 'The line was busy.',
+  call_failed: 'The call could not be connected.',
+  agent_not_started: 'The call was answered, but the Dograh agent did not start.',
+  voicemail_detected: 'The call reached voicemail.',
+  start_not_confirmed: 'Dograh did not confirm the call, so the phone may be ringing. Do not call again until the result is known.',
+  result_unknown: 'Dograh sent no result, so nobody knows how this call went. Check it in Dograh before you call again.',
   server_restarted: 'The server restarted during the call.',
 };
+
+/** An AI call is no proof of payment. */
+const outcomeLabel = (outcome: string) => (outcome === 'PAID' ? 'Says they paid, not confirmed' : outcome);
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.');
 
@@ -41,7 +65,7 @@ function CallDetails({ call, agentLabel }: { call: AiCall; agentLabel: string })
       {call.summary && (
         <p className="text-text">
           <span className="font-semibold">AI summary, please check it:</span> {call.summary}
-          {call.outcome && ` Outcome: ${call.outcome}.`}
+          {call.outcome && ` Outcome: ${outcomeLabel(call.outcome)}.`}
         </p>
       )}
       {call.transcript.length > 0 && (
@@ -65,13 +89,16 @@ export function AiDialer({
   agentId,
   onAgentChange,
   voiceReady,
+  dograh,
   callerId,
   onCallChange,
 }: {
-  agents: { id: string; name: string; maxDurationMin: number }[];
+  agents: { id: string; name: string; maxDurationMin: number; engine?: Engine }[];
   agentId: string;
   onAgentChange: (id: string) => void;
   voiceReady: boolean;
+  /** Null while it is being checked. */
+  dograh: DograhStatus | null;
   callerId: string | null;
   /** Called when a call starts, ends or gets its summary. */
   onCallChange: () => void;
@@ -84,9 +111,11 @@ export function AiDialer({
   const usbSelected = useUsbIvrStore((st) => st.provider === 'usb_ivr');
   const selectProvider = useUsbIvrStore((st) => st.selectProvider);
   const agent = agents.find((x) => x.id === agentId) ?? agents[0];
+  const usesDograh = agent?.engine === 'dograh';
   const active = call !== null && call.status !== 'ended';
+  const dograhCall = call?.engine === 'dograh';
   const callId = call?.id;
-  const waitingForSummary = call?.status === 'ended' && !call.summary && call.transcript.some((l) => l.role === 'user');
+  const waitingForSummary = call?.status === 'ended' && !dograhCall && !call.summary && call.transcript.some((l) => l.role === 'user');
 
   useEffect(() => {
     if (!callId || (!active && !waitingForSummary)) return;
@@ -97,14 +126,14 @@ export function AiDialer({
           setError(null);
         })
         .catch((err) => setError(errorText(err)));
-    }, 1000);
+    }, dograhCall ? 5000 : 1000);
     // The summary normally arrives within seconds. Stop asking if it does not.
     const giveUp = waitingForSummary ? setTimeout(() => clearInterval(timer), 35_000) : undefined;
     return () => {
       clearInterval(timer);
       clearTimeout(giveUp);
     };
-  }, [callId, active, waitingForSummary]);
+  }, [callId, active, waitingForSummary, dograhCall]);
 
   useEffect(() => {
     if (callId) onCallChange();
@@ -129,7 +158,11 @@ export function AiDialer({
       <Card className="space-y-4 p-4">
         <div>
           <h2 className="text-sm font-bold text-text">AI dialer</h2>
-          <p className="text-xs text-text-muted">A real call through Vobiz. It uses Vobiz balance and Sarvam credit.</p>
+          <p className="text-xs text-text-muted">
+            {usesDograh
+              ? 'A real call through Dograh and its Vobiz account.'
+              : 'A real call through Vobiz. It uses Vobiz balance and Sarvam credit.'}
+          </p>
         </div>
         {!agent ? (
           <p className="text-xs text-text-muted">Create an AI agent below to start calling.</p>
@@ -150,7 +183,7 @@ export function AiDialer({
             >
               {agents.map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.name}, up to {x.maxDurationMin} min
+                  {x.name}, up to {x.maxDurationMin} min{x.engine === 'dograh' && ', Dograh'}
                 </option>
               ))}
             </select>
@@ -166,12 +199,19 @@ export function AiDialer({
               </Button>
             </div>
             <p className="text-xs text-text-muted">
-              {callerId ? `The customer sees ${callerId}.` : 'No Vobiz number is assigned to you. Ask your Super Admin.'}
+              {!callerId
+                ? 'No Vobiz number is assigned to you. Ask your Super Admin.'
+                : usesDograh
+                  ? 'The customer sees the number set up in Dograh.'
+                  : `The customer sees ${callerId}.`}
             </p>
             <label className="flex items-start gap-2 text-xs text-text">
               <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               This person has agreed to an automated call. The call text is saved for admins of this agency.
             </label>
+            {usesDograh && dograh && !dograh.ready && (
+              <p className="rounded-control bg-warning-soft p-3 text-xs text-warning-fg">{dograh.message}</p>
+            )}
             {usbSelected && !active && (
               <div className="space-y-2 rounded-control bg-warning-soft p-3 text-xs text-warning-fg">
                 <p>USB IVR is selected. The AI cannot talk through the SIM device yet, so switch to Vobiz to call.</p>
@@ -180,7 +220,11 @@ export function AiDialer({
                 </Button>
               </div>
             )}
-            {active && call ? (
+            {active && dograhCall ? (
+              <p className="text-xs text-text-muted">
+                This call runs in Dograh. It cannot be ended from here, and the next AI call can start when its result arrives.
+              </p>
+            ) : active && call ? (
               <Button variant="danger" className="w-full" disabled={busy} onClick={() => void post(`/ai-agents/calls/${call.id}/end`)}>
                 <PhoneOff className="h-4 w-4" /> End call
               </Button>
@@ -188,7 +232,7 @@ export function AiDialer({
               <Button
                 type="submit"
                 className="w-full"
-                disabled={busy || usbSelected || !voiceReady || !consent || !phone.trim() || !callerId}
+                disabled={busy || usbSelected || (usesDograh ? !dograh?.ready : !voiceReady) || !consent || !phone.trim() || !callerId}
               >
                 <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call now'}
               </Button>
@@ -205,11 +249,18 @@ export function AiDialer({
       <Card className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-sm font-bold text-text">Live conversation</h2>
-          {call && <Badge variant={call.status === 'talking' ? 'success' : 'warning'}>{STATUS[call.status]}</Badge>}
+          {call && (
+            <Badge variant={call.status === 'talking' ? 'success' : 'warning'}>{statusLabel(call)}</Badge>
+          )}
           {call && <span className="text-xs text-text-muted">{call.maskedTo}</span>}
         </div>
         {call ? (
-          <CallDetails call={call} agentLabel={call.agentName} />
+          <>
+            {dograhCall && active && (
+              <p className="text-xs text-text-muted">Dograh calls have no live text. The result appears here after the call.</p>
+            )}
+            <CallDetails call={call} agentLabel={call.agentName} />
+          </>
         ) : (
           <p className="text-xs text-text-muted">When you start a call, what the AI and the customer say appears here.</p>
         )}
@@ -257,9 +308,9 @@ export function AiCallHistory({ refreshKey }: { refreshKey: number }) {
           <li key={c.id} className="py-3">
             <details>
               <summary className="cursor-pointer text-xs text-text">
-                {new Date(c.startedAt).toLocaleString('en-IN')} • {c.maskedTo} • {c.agentName} • {STATUS[c.status]}
+                {new Date(c.startedAt).toLocaleString('en-IN')} • {c.maskedTo} • {c.agentName} • {ENGINES[c.engine ?? 'builtin']} • {statusLabel(c)}
                 {talkTime(c) && ` • ${talkTime(c)}`}
-                {c.outcome && ` • ${c.outcome}`}
+                {c.outcome && ` • ${outcomeLabel(c.outcome)}`}
               </summary>
               <div className="mt-2">
                 <CallDetails call={c} agentLabel={c.agentName} />

@@ -421,8 +421,9 @@ export function applySnapshotToMemory(db: PersistedDatabase): void {
   applyUsbIvrSnapshot(db.usbIvr);
   aiAgentStore.agents = Array.isArray(db.aiAgents) ? db.aiAgents : [];
   // A call that was running when the server stopped has lost its audio.
+  // A Dograh call goes on without this server, and its result still arrives.
   aiAgentStore.calls = (Array.isArray(db.aiCalls) ? db.aiCalls : []).map((c) =>
-    c.status === 'ended' ? c : { ...c, status: 'ended', endReason: 'server_restarted' },
+    c.dograh ? { ...c, dograh: { ...c.dograh, startAnswered: true } } : c.status === 'ended' ? c : { ...c, status: 'ended', endReason: 'server_restarted' },
   );
   mockDb.agencies = Array.isArray(db.preserved.agencies) ? db.preserved.agencies : [];
   if (mockDb.agencies.length > 0) {

@@ -29,14 +29,14 @@ function fromPaise(paise: number): number {
   return Number((paise / 100).toFixed(2));
 }
 
-function splitCustomerName(fullName: string): { first: string; last: string } {
+export function splitCustomerName(fullName: string): { first: string; last: string } {
   const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { first: 'Unknown', last: '' };
   if (parts.length === 1) return { first: parts[0], last: '' };
   return { first: parts[0], last: parts.slice(1).join(' ') };
 }
 
-function resolvePortfolioCategory(account: Account): 'Flow' | 'Vintage' {
+export function resolvePortfolioCategory(account: Account): 'Flow' | 'Vintage' {
   if (account.dpd >= 90 || (account.vintage && account.vintage !== '0-3M')) {
     return 'Vintage';
   }
