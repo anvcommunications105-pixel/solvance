@@ -8,28 +8,35 @@ import { isWebSerialSupported } from '@/services/usbSerial';
 import { useUIStore } from '@/store/useUIStore';
 import { useUsbIvrStore } from '@/store/useUsbIvrStore';
 
-export function ProviderSwitch({ disabled }: { disabled: boolean }) {
-  const provider = useUsbIvrStore((s) => s.provider);
-  const selectProvider = useUsbIvrStore((s) => s.selectProvider);
+const TAB_LABELS = { vobiz: 'Vobiz', usb_ivr: 'USB IVR', ai: 'AI Agent' };
+export type SoftphoneTab = keyof typeof TAB_LABELS;
+
+/** AI calls go through Vobiz, so the AI tab also selects Vobiz. */
+export function SoftphoneTabs({
+  tabs,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  tabs: SoftphoneTab[];
+  selected: SoftphoneTab;
+  disabled: boolean;
+  onSelect: (tab: SoftphoneTab) => void;
+}) {
   return (
-    <div role="group" aria-label="Calling provider" className="mt-2.5 grid grid-cols-2 gap-1 rounded-lg bg-navy-800 p-1">
-      {(
-        [
-          ['vobiz', 'Vobiz'],
-          ['usb_ivr', 'USB IVR'],
-        ] as const
-      ).map(([id, label]) => (
+    <div role="group" aria-label="Calling method" className="mt-2.5 grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-navy-800 p-1">
+      {tabs.map((id) => (
         <button
           key={id}
           type="button"
           disabled={disabled}
-          aria-pressed={provider === id}
-          onClick={() => void selectProvider(id)}
+          aria-pressed={selected === id}
+          onClick={() => onSelect(id)}
           className={`min-h-[32px] rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50 ${
-            provider === id ? 'bg-primary text-white' : 'text-slate-300 hover:bg-white/10'
+            selected === id ? 'bg-primary text-white' : 'text-slate-300 hover:bg-white/10'
           }`}
         >
-          {label}
+          {TAB_LABELS[id]}
         </button>
       ))}
     </div>
