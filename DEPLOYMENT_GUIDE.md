@@ -20,7 +20,7 @@ Run the tests on a computer that is not busy. Some older tests have a 5-second l
 ## After deploying
 
 1. In Render, check that the live commit is the one you merged.
-2. Open `/api/health` and check `status: ok` and `dbConnected: true`.
+2. Open `/api/health` and check `status: ok` and `dbConnected: true`. Storage, database host and row counts are in `/api/health/details`, for a signed-in Super Admin only.
 3. Sign in, open the softphone and check that Vobiz still registers.
 4. Open Telephony Settings, then USB IVR Diagnostics.
 
