@@ -3,7 +3,7 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
 import { AiVoiceChecks } from './AiVoiceChecks';
-import { CallWithAi, RecentAiCalls } from './CallWithAi';
+import { AiCallHistory, AiDialer } from './CallWithAi';
 import { TalkToAgent } from './TalkToAgent';
 
 type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
@@ -86,7 +86,10 @@ export function AiAgentsPanel() {
   const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [talking, setTalking] = useState<Agent | null>(null);
-  const [calling, setCalling] = useState<Agent | null>(null);
+  const [callingAgentId, setCallingAgentId] = useState('');
+  const [callChanges, setCallChanges] = useState(0);
+  const onCallChange = useCallback(() => setCallChanges((n) => n + 1), []);
+  const dialer = useRef<HTMLDivElement | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   useEffect(() => () => player.current?.pause(), []);
@@ -165,6 +168,19 @@ export function AiAgentsPanel() {
         </Card>
       )}
       {data && (
+        <div ref={dialer} className="scroll-mt-20 space-y-6">
+          <AiDialer
+            agents={data.agents}
+            agentId={callingAgentId}
+            onAgentChange={setCallingAgentId}
+            voiceReady={data.voiceReady}
+            callerId={data.callerId}
+            onCallChange={onCallChange}
+          />
+          <AiCallHistory refreshKey={callChanges} />
+        </div>
+      )}
+      {data && (
         <Card className="border-warning/40 bg-warning-soft p-4 text-xs text-warning-fg">
           <p className="font-semibold">AI calls go through Vobiz. AI agents cannot use your SIM device yet</p>
           <p className="mt-1">{data.publishBlocker}</p>
@@ -198,7 +214,10 @@ export function AiAgentsPanel() {
                 <Button size="sm" disabled={!data.voiceReady} onClick={() => setTalking(a)}>
                   Talk
                 </Button>
-                <Button size="sm" disabled={!data.voiceReady} onClick={() => setCalling(a)}>
+                <Button size="sm" disabled={!data.voiceReady} onClick={() => {
+                  setCallingAgentId(a.id);
+                  dialer.current?.scrollIntoView({ behavior: 'smooth' });
+                }}>
                   Call with AI
                 </Button>
                 <Button size="sm" variant="outline" disabled title={data.publishBlocker}>
@@ -217,11 +236,6 @@ export function AiAgentsPanel() {
       </Card>
 
       {talking && <TalkToAgent key={talking.id} agent={talking} onClose={() => setTalking(null)} />}
-
-      {calling && (
-        <CallWithAi key={calling.id} agent={calling} callerId={data?.callerId ?? null} onClose={() => setCalling(null)} />
-      )}
-      {data && <RecentAiCalls refreshKey={calling?.id ?? ''} />}
 
       {data && <AiVoiceChecks voiceReady={data.voiceReady} />}
 

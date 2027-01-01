@@ -14,7 +14,6 @@ import { Badge, Button, Card, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
-import { AiAgentsPanel } from './AiAgentsPanel';
 import { CallDoctorPanel } from './CallDoctorPanel';
 import { UsbDevicesPanel } from './UsbDevicesPanel';
 
@@ -70,7 +69,7 @@ interface CampaignItem {
 export function TelephonySettingsPage() {
   const currentUser = useAuthStore((s) => s.user);
   const isSuperAdmin = currentUser?.role === 'Super Admin';
-  const [activeTab, setActiveTab] = useState<'settings' | 'doctor' | 'usb' | 'ai'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'doctor' | 'usb'>('settings');
   const addToast = useUIStore((s) => s.addToast);
   const [health, setHealth] = useState<{
     providerMode: string;
@@ -246,7 +245,6 @@ export function TelephonySettingsPage() {
             </button>
             {([
               ['usb', 'USB IVR Diagnostics'],
-              ['ai', 'AI Voice Agents'],
             ] as const).map(([tab, label]) => (
               <button
                 key={tab}
@@ -267,8 +265,6 @@ export function TelephonySettingsPage() {
         <CallDoctorPanel />
       ) : activeTab === 'usb' ? (
         <UsbDevicesPanel />
-      ) : activeTab === 'ai' ? (
-        <AiAgentsPanel />
       ) : (
         <>
 

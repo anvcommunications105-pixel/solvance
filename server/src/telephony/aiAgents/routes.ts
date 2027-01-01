@@ -280,7 +280,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
   router.get('/calls', (_req, res) => {
     const user = res.locals.user as User;
     const own = aiAgentStore.calls.filter((c) => user.role === 'Super Admin' || c.agencyId === user.agencyId);
-    res.json({ calls: own.slice(0, 20) });
+    res.json({ calls: own.slice(0, 50) });
   });
 
   const findCall = (user: User, id: string) =>

@@ -126,7 +126,9 @@ describe('AI voice agent configuration', () => {
       { type: 'done' },
     ]);
     const chat = calls.find((c) => c.path === '/v2/chat/completions')!.body;
-    expect(chat.messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user']);
+    expect(chat.messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+    // The agent must see its own greeting, or it introduces itself again.
+    expect(chat.messages[2].content).toBe('Namaskar');
     expect(calls.find((c) => c.path === '/speech-to-text')!.body.language_code).toBe('mr-IN');
   });
 

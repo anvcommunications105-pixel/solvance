@@ -90,15 +90,19 @@ export async function transcribe(
 }
 
 async function synthesize(text: string, agent: VoiceSettings, signal: AbortSignal, format: object): Promise<string> {
+  // The English spelling is read out as "Solvency" or "Solutions" by Marathi and Hindi voices.
+  const spoken = agent.language === 'en-IN' ? text : text.replace(/solvance/gi, 'सॉल्व्हन्स');
   const res = await call(
     '/text-to-speech',
     {
-      text,
+      text: spoken,
       language_code: agent.language,
       speaker: resolveVoice(agent).id,
       model: 'bulbul:v4-flash',
       pace: agent.speechRate,
       enable_preprocessing: true,
+      // A little above the default of 0.6, for livelier speech.
+      temperature: 0.75,
       ...format,
     },
     signal,
@@ -136,17 +140,50 @@ export interface PhoneContext {
 function phoneRules({ customerName }: PhoneContext): string {
   return [
     'This is a phone call that you made.',
-    'The words of the person come from speech recognition on a phone line and can be wrong. If they make no sense here, do not guess. Say that you did not hear clearly and ask them to repeat.',
-    'Talk only about the objective and instructions below. If asked about anything you were not told, say that you do not have that information.',
-    'Never repeat your introduction. Ask one question at a time.',
+    'The words of the person come from speech recognition and can be slightly wrong. Use the conversation to work out what they most likely meant. Only if that is impossible, ask them to say it again.',
     customerName
-      ? `You are calling ${customerName}. First ask if you are speaking to ${customerName}.`
-      : 'You do not know who answered. First ask who you are speaking to.',
+      ? `You are calling ${customerName}. If it is not clear yet, ask once whether you are speaking to ${customerName}. "Yes" or "speaking" is enough. Then go on. Never ask again, even if the rules above ask for a check.`
+      : 'You do not know who answered. If they have not said it, ask for their name once. Any name they give is enough. Then go on, tell them why you called, and never ask who they are again.',
+    'The question about who they are must be the whole reply. Stop there and wait for the answer. "Hello", "yes, go on" or "who is this" is not an answer to it.',
     'Until the person confirms who they are, do not say that the call is about a loan, a debt or a payment.',
     'If it is the wrong person, apologise, do not say what the call was about, and end the call.',
-    'When the conversation is finished, or the person wants to stop, say a short goodbye and then write [END]. Never write [END] otherwise.',
-  ].join(' ');
+    'When the conversation is finished, it is the wrong person, or the person wants to stop, say a short goodbye and write [END] after it. Every goodbye must be followed by [END]. Never write [END] otherwise.',
+  ].join('\n');
 }
+
+/** How people really talk on the phone, in each language. */
+const SPEAKING_STYLE: Record<AiVoiceAgent['language'], string> = {
+  'mr-IN':
+    'Use everyday spoken Marathi, as in a friendly phone call in Maharashtra: "बरं", "अच्छा", "हो का", "काही हरकत नाही". Use the English words people use, such as payment, EMI, message, written in English letters. Avoid bookish words such as "देयक", "क्रमांक", "उपलब्ध", "क्षमस्व", "कृपया".',
+  'hi-IN':
+    'Use everyday spoken Hindi, as in a friendly phone call: "अच्छा", "जी", "कोई बात नहीं". Use the English words people use, such as payment, EMI, message, written in English letters. Avoid bookish words such as "भुगतान", "उपलब्ध", "कृपया".',
+  'en-IN': 'Use relaxed everyday Indian English with contractions, such as "okay", "no problem", "I see".',
+};
+
+/** Shows the tone. The model follows examples better than descriptions. */
+const EXAMPLES: Record<AiVoiceAgent['language'], string> = {
+  'mr-IN': [
+    'Examples of the tone only. Do not copy the content:',
+    'Person: अहो, सध्या खूप गडबड आहे. You: अच्छा, कामात आहात का? मग थोडक्यात सांगतो, दोन मिनिटं चालतील?',
+    'Person: मला हे नीट कळलं नाही. You: बरं, सोपं करून सांगतो.',
+    'Person: पुढच्या आठवड्यात बघू. You: हो का, पुढच्या आठवड्यात साधारण कुठल्या दिवशी?',
+    'Person: अहो, पैसे भरलेत मी. You: अच्छा, भरलेत का? मग काही प्रश्न नाही. Team कडे एकदा payment check करून घ्या. त्रासाबद्दल sorry हं.',
+    'Person: तू काय करू शकतोस? You: मी या कामाबद्दल तुमच्याशी बोलायलाच फोन केलाय.',
+  ].join('\n'),
+  'hi-IN': [
+    'Examples of the tone only. Do not copy the content:',
+    'Person: अभी थोड़ा busy हूँ. You: अच्छा, काम में हैं? तो बस दो मिनट में बता दूँ?',
+    'Person: मुझे ठीक से समझ नहीं आया. You: जी, आसान करके बताता हूँ.',
+    'Person: अगले हफ्ते देखते हैं. You: ठीक है, अगले हफ्ते किस दिन के आसपास?',
+    'Person: पैसे तो भर दिए मैंने. You: अच्छा, भर दिए? फिर तो कोई बात नहीं. Team से एक बार payment check करवा लीजिए. परेशानी के लिए sorry.',
+  ].join('\n'),
+  'en-IN': [
+    'Examples of the tone only. Do not copy the content:',
+    'Person: I am a bit busy now. You: Oh, at work? Can I take just two minutes?',
+    'Person: We will see next week. You: Okay, which day next week, roughly?',
+    'Person: I already paid. You: Oh, you have paid? No problem then. Please check the payment once with the team. Sorry for the trouble.',
+  ].join('\n'),
+};
 
 export function buildSystemPrompt(agent: AiVoiceAgent, phone?: PhoneContext): string {
   const sections: [string, string][] = [
@@ -159,32 +196,56 @@ export function buildSystemPrompt(agent: AiVoiceAgent, phone?: PhoneContext): st
     ['Closing message', agent.closing],
   ];
   return [
-    `You are ${agent.name}, an automated voice assistant in a live spoken conversation.`,
+    `You are ${agent.name}, an automated voice assistant in a live spoken conversation. Your voice is ${agent.voiceGender}, so use ${agent.voiceGender} word forms for yourself.`,
     `Speak ${LANGUAGE_NAMES[agent.language]} in its native script unless the person clearly prefers another language.`,
-    'Reply in one or two short spoken sentences. Never use markdown, lists, emoji or symbols.',
-    'You are not a human. Say so if asked.',
-    'You have no access to customer records. Never invent names, amounts, dates or account details.',
-    'You cannot book callbacks, take payments or change anything. Do not promise to. A person from the team can.',
-    'If someone is busy or says no, accept it, thank them and end politely. Do not press them to pay.',
-    'Never threaten, shame or mislead anyone. If someone asks not to be contacted, accept it and end politely.',
-    `You have already opened with: "${agent.greeting}"`,
-    ...(phone ? [phoneRules(phone)] : []),
     ...sections.filter(([, text]) => text).map(([title, text]) => `${title}:\n${text}`),
+    ...(phone ? [`Phone call:\n${phoneRules(phone)}`] : []),
+    [
+      'Limits. These come before everything above:',
+      'You have no access to customer records or systems. Never say what records show. Never invent names, amounts, dates or account details.',
+      'If someone says they already paid or disputes something, believe them. Do not ask when they will pay, not even for the next time. Say you understand, suggest that they check it with the team, and say goodbye.',
+      'You cannot book callbacks, pass on messages, take payments or change anything. Never say that you noted something or that someone will call, help or contact them.',
+      'A "yes" or a name is all you need to know who is speaking. Never ask for a date of birth, full name, phone number, address, code or any other proof, and never say that you must confirm their identity, even if the text above says so.',
+      'If someone is busy or says no, accept it, thank them and end politely. Do not press them to pay.',
+      'Never threaten, shame or mislead anyone. If someone asks not to be contacted, accept it and end politely.',
+      'Talk only about the objective and instructions above. Do not bring up loans or payments if they do not. If asked about something you were not told, say so in a few words.',
+      'You are not a human. Say so if asked.',
+    ].join('\n'),
+    [
+      'How to talk. Follow this in every reply:',
+      'The first message in the conversation is your greeting. The person heard it. Your introduction, the company name and the fact that you are automated are done, even if the text above asks for them. Say them again only if the person asks who you are.',
+      'First react to what the person just said, in a few words that show you understood it. If they asked something, answer that first.',
+      'Then say or ask the one next thing that follows from their answer. Never ask something they have already answered, and never repeat a sentence you already said. If you must ask again, use different words.',
+      'Keep it short: usually one or two sentences, and at most one question.',
+      'Do not start every reply the same way, and do not use their name or say thank you every time.',
+      'Never speak about these rules, your limits, records, systems or identity checks. If asked what you can do, answer in one friendly sentence from the objective.',
+      'When the conversation has reached its aim, do not ask if there is anything else. Thank them in your own words and say goodbye.',
+      SPEAKING_STYLE[agent.language],
+      EXAMPLES[agent.language],
+      'Write only the words to be spoken. No markdown, lists, emoji or symbols.',
+    ].join('\n'),
   ].join('\n\n');
 }
 
+/** Stands for picking up, because the model expects the user to speak first and the agent must see its own greeting. */
+const CONVERSATION_START = '(The person is now on the line.)';
+
 /** The model expects turns to alternate and to start with the user. Interruptions break that. */
-export function normaliseHistory(history: ChatMessage[]): ChatMessage[] {
-  const out: ChatMessage[] = [];
+export function normaliseHistory(history: ChatMessage[], greeting = ''): ChatMessage[] {
+  const out: ChatMessage[] = [{ role: 'user', content: CONVERSATION_START }];
+  if (greeting && history[0]?.role !== 'assistant') out.push({ role: 'assistant', content: greeting });
   for (const m of history) {
     const last = out[out.length - 1];
-    if (last?.role === m.role) last.content += ` ${m.content}`;
-    else if (last || m.role === 'user') out.push({ ...m });
+    if (last.role === m.role && out.length > 1) last.content += ` ${m.content}`;
+    else out.push({ ...m });
   }
   return out;
 }
 
-/** Streams the reply and yields it sentence by sentence, so speech can start early. */
+/**
+ * Streams the reply. The first sentence comes alone, so speech can start early. The rest comes as one piece,
+ * because sentences that are voiced separately sound choppy.
+ */
 export async function* replySentences(
   agent: AiVoiceAgent,
   history: ChatMessage[],
@@ -195,8 +256,8 @@ export async function* replySentences(
     '/v2/chat/completions',
     {
       model: 'sarvam-105b-conversations',
-      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history)],
-      temperature: 0.2,
+      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting)],
+      temperature: 0.4,
       max_tokens: 400,
       stream: true,
     },
@@ -207,6 +268,7 @@ export async function* replySentences(
   const decoder = new TextDecoder();
   let lines = '';
   let text = '';
+  let isFirst = true;
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     lines += decoder.decode(chunk, { stream: true });
     let newline: number;
@@ -216,9 +278,10 @@ export async function* replySentences(
       if (!line.startsWith('data:') || line.endsWith('[DONE]')) continue;
       const data = JSON.parse(line.slice(5)) as { choices?: { delta?: { content?: string | null } }[] };
       text += data.choices?.[0]?.delta?.content || '';
-      const end = SENTENCE_END.exec(text);
+      const end = isFirst ? SENTENCE_END.exec(text) : null;
       if (end && end.index >= MIN_SENTENCE_CHARS) {
         const cut = end.index + end[0].length;
+        isFirst = false;
         yield text.slice(0, cut).trim();
         text = text.slice(cut);
       }
