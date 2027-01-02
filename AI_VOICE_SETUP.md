@@ -23,7 +23,7 @@ You can choose which audio input the agent hears from and which output it speaks
 | Step | Sarvam model |
 |---|---|
 | Speech to text | `saaras:v4` |
-| Reply | `sarvam-105b-conversations` |
+| Reply | `openai/gpt-oss-120b` from Groq if `GROQ_API_KEY` is set, otherwise `sarvam-105b-conversations` |
 | Text to speech | `bulbul:v3` |
 
 Each conversation uses Sarvam credit. `python sarvam_hello.py` makes one small call to check the key.

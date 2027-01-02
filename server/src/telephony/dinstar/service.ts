@@ -17,7 +17,7 @@ export const isConnectorOnline = (gatewayId: string): boolean =>
   Date.now() - (dinstarStore.live.get(gatewayId)?.reportedAt ?? 0) < STALE_MS;
 
 /** The connector that belongs to this server. An older one on the office computer lacks fixes for the calls. */
-export const CONNECTOR_VERSION = '1.7.0';
+export const CONNECTOR_VERSION = '1.8.0';
 
 /** Why calls over this gateway will be worse than they could be, or null. */
 export function connectorWarning(gatewayId: string, runsAi: boolean): string | null {

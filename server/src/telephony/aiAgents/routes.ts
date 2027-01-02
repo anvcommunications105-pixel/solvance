@@ -10,6 +10,7 @@ import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { requireVobizSelected } from '../usbIvr/routes.ts';
 import { AiCallError, AiCalls } from './calls.ts';
 import { ChatMessage, isSarvamConfigured, keytermsFor, replySentences, resolveVoice, SarvamError, speak, speakerOf, transcribe, VOICES } from './sarvam.ts';
+import { isGroqConfigured, startGroqReply } from './groq.ts';
 import { openingLines } from './phoneCall.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
 
@@ -250,7 +251,10 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
       const heard = await transcribe(Buffer.from(audio, 'base64'), 'mr-IN', signal, 'mpeg');
       return heard && `Heard: ${heard}`;
     });
-    await run('Conversation', async () => {
+    await run(isGroqConfigured() ? 'Groq answers' : 'Conversation', async () => {
+      if (isGroqConfigured() && !(await startGroqReply([{ role: 'user', content: 'Say yes.' }], signal))) {
+        throw new SarvamError('Groq did not answer, so Sarvam answers instead. Check GROQ_API_KEY in Render.');
+      }
       const reply: string[] = [];
       for await (const part of replySentences(agent, [{ role: 'user', content: sentence }], signal)) reply.push(part);
       return reply.length ? `Answered: ${reply.join(' ')}` : '';

@@ -25,6 +25,12 @@ const word = (list: string) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${list})(?![\\p
 const HINDI_WORDS = word('है|हैं|हूँ|हमको|हमें|हमारे|मुझे|में|को|कौन|क्या|कितने|चाहिए|बताओ|बताइए|नहीं|करो|करना|आता है|ज़्यादा|ज्यादा|अभी|हिंदी');
 const MARATHI_WORDS = word('आहे|आहेत|नाही|मला|आम्ही|आम्हाला|आमच्या|मध्ये|कोण|काय|किती|हवे|हवेत|सांगा|करा|येतं|जास्त|आत्ता|वापरतो|बोला|नको');
 
+/** The language to listen for next: the one that the person speaks, or else the one of the agent. */
+export function spokenLanguage(history: Line[], language: AiVoiceAgent['language']): AiVoiceAgent['language'] {
+  const other = otherLanguage(history, language);
+  return other === 'Hindi' ? 'hi-IN' : other === 'Marathi' ? 'mr-IN' : language;
+}
+
 /** Whether the person speaks Hindi to a Marathi agent, or the other way round. Names and numbers say nothing, so earlier lines count. */
 function otherLanguage(history: Line[], language: AiVoiceAgent['language']): string | null {
   if (language === 'en-IN') return null;

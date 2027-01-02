@@ -12,10 +12,11 @@ import crypto from 'node:crypto';
 import https from 'node:https';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { GROQ_MODEL, isGroqConfigured } from './ai-agent.mjs';
 import { AiLine } from './ai-line.mjs';
 import { SipPhone } from './sip-phone.mjs';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const PORT_INFO = '/api/get_port_info?info_type=type,number,reg,callstate,signal';
 const TIMEOUT_MS = 8000;
 const PRIVATE = /^(127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
@@ -158,6 +159,7 @@ async function main() {
           : 'The AI conversation runs on the Solvance server. Add SARVAM_API_KEY to connector.env for quicker answers.',
       );
       console.log(`Connector version ${VERSION}`);
+      console.log(isGroqConfigured() ? `Answers come from Groq, ${GROQ_MODEL}.` : 'Answers come from Sarvam. Add GROQ_API_KEY to connector.env to use Groq.');
       console.log(`Calls use the address ${localIp}:${phone.localPort}. The SIP trunk of the gateway must have this address.`);
       for (const signal of ['SIGINT', 'SIGTERM']) {
         process.on(signal, () => {

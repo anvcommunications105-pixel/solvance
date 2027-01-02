@@ -1,6 +1,7 @@
 import { encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from '../../../../shared/voice/voiceTurn.ts';
 import { ChatMessage, keytermsFor, PHONE_SAMPLE_RATE, replySentences, speakForPhone, transcribe } from './sarvam.ts';
 import type { AiVoiceAgent } from './store.ts';
+import { spokenLanguage } from './turnNotes.ts';
 import { matchVoiceGender } from './voiceGender.ts';
 
 const OUT_RATE = PHONE_SAMPLE_RATE;
@@ -269,7 +270,7 @@ export class AiPhoneCall {
       const padded = new Float32Array(utterance.length + 2 * PADDING_SAMPLES);
       padded.set(utterance, PADDING_SAMPLES);
       const wav = Buffer.from(encodeWavBase64(padded), 'base64');
-      const heard = await transcribe(wav, agent.language, turn.signal, 'wav', this.keyterms);
+      const heard = await transcribe(wav, spokenLanguage(this.transcript, agent.language), turn.signal, 'wav', this.keyterms);
       if (turn.signal.aborted) return;
       if (!heard) {
         // It was only a noise. The agent goes on with what it was saying.

@@ -101,6 +101,41 @@ function encodeWavBase64(samples) {
   return btoa(binary);
 }
 
+// server/src/telephony/aiAgents/groq.ts
+var GROQ_MODEL = "openai/gpt-oss-120b";
+var TEMPERATURE = 0.1;
+var START_LIMIT_MS = 2500;
+var isGroqConfigured = () => Boolean(process.env.GROQ_API_KEY?.trim());
+async function startGroqReply(messages, signal) {
+  const slow = new AbortController();
+  const timer = setTimeout(() => slow.abort(), START_LIMIT_MS);
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY?.trim()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages,
+        temperature: TEMPERATURE,
+        // The model thinks briefly first. That counts, but is not sent.
+        max_completion_tokens: 1e3,
+        reasoning_effort: "low",
+        include_reasoning: false,
+        stream: true
+      }),
+      signal: AbortSignal.any([signal, slow.signal])
+    });
+    if (res.ok && res.body) return res;
+    console.error(`[Groq] failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  } catch (err) {
+    signal.throwIfAborted();
+    console.error("[Groq] no answer in time:", err instanceof Error ? err.name : err);
+  } finally {
+    clearTimeout(timer);
+  }
+  return null;
+}
+
 // server/src/telephony/aiAgents/networkNames.ts
 var START = "^(?:[^\\p{L}\\p{N}]*(?:हो|मी|आम्ही|हाँ|हम|मैं|अहो|सर|ते|वो)[ ,.]+)*";
 var REST = "(?:[ ,.!?-]+\\S+){0,3}[ .!?]*$";
@@ -206,6 +241,10 @@ var ASKS_FOR_FACT = /(?:कुठल|कोणत|कोणच|कौन|कि�
 var word = (list) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${list})(?![\\p{L}\\p{M}])`, "gu");
 var HINDI_WORDS = word("है|हैं|हूँ|हमको|हमें|हमारे|मुझे|में|को|कौन|क्या|कितने|चाहिए|बताओ|बताइए|नहीं|करो|करना|आता है|ज़्यादा|ज्यादा|अभी|हिंदी");
 var MARATHI_WORDS = word("आहे|आहेत|नाही|मला|आम्ही|आम्हाला|आमच्या|मध्ये|कोण|काय|किती|हवे|हवेत|सांगा|करा|येतं|जास्त|आत्ता|वापरतो|बोला|नको");
+function spokenLanguage(history, language) {
+  const other = otherLanguage(history, language);
+  return other === "Hindi" ? "hi-IN" : other === "Marathi" ? "mr-IN" : language;
+}
 function otherLanguage(history, language) {
   if (language === "en-IN") return null;
   for (const line of history.filter((l) => l.role === "user").reverse()) {
@@ -640,17 +679,34 @@ function explainAnswers(messages, { language, kind }) {
   return explained;
 }
 async function* replySentences(agent, history, signal, phone) {
+  const messages = [
+    { role: "system", content: buildSystemPrompt(agent, phone) },
+    ...explainAnswers(normaliseHistory(history, agent.greeting), agent)
+  ];
+  if (isGroqConfigured()) {
+    const groq = await startGroqReply(messages, signal);
+    let answered = false;
+    try {
+      if (groq) {
+        for await (const sentence of sentencesOf(groq, agent)) {
+          answered = true;
+          yield sentence;
+        }
+      }
+    } catch (err) {
+      signal.throwIfAborted();
+      console.error("[Groq] stopped in the middle of an answer:", err instanceof Error ? err.message : err);
+    }
+    if (answered) return;
+  }
   const res = await call(
     "/v2/chat/completions",
-    {
-      model: "sarvam-105b-conversations",
-      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent)],
-      temperature: 0.4,
-      max_tokens: 400,
-      stream: true
-    },
+    { model: "sarvam-105b-conversations", messages, temperature: 0.4, max_tokens: 400, stream: true },
     signal
   );
+  yield* sentencesOf(res, agent);
+}
+async function* sentencesOf(res, agent) {
   if (!res.body) throw new SarvamError("Sarvam returned no reply. Try again.");
   const decoder = new TextDecoder();
   let lines = "";
@@ -890,7 +946,7 @@ var AiPhoneCall = class {
       const padded = new Float32Array(utterance.length + 2 * PADDING_SAMPLES);
       padded.set(utterance, PADDING_SAMPLES);
       const wav = Buffer.from(encodeWavBase64(padded), "base64");
-      const heard = await transcribe(wav, agent.language, turn.signal, "wav", this.keyterms);
+      const heard = await transcribe(wav, spokenLanguage(this.transcript, agent.language), turn.signal, "wav", this.keyterms);
       if (turn.signal.aborted) return;
       if (!heard) {
         this.unanswered = null;
@@ -1001,5 +1057,7 @@ var AiPhoneCall = class {
 };
 export {
   AiPhoneCall,
+  GROQ_MODEL,
+  isGroqConfigured,
   isSarvamConfigured
 };

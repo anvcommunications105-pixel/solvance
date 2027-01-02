@@ -1,4 +1,5 @@
 import type { AiVoiceAgent } from './store.ts';
+import { isGroqConfigured, startGroqReply } from './groq.ts';
 import { networkMeant } from './networkNames.ts';
 import { explainNumbers } from './numberWords.ts';
 import { shortenPauses } from './pauses.ts';
@@ -430,17 +431,36 @@ export async function* replySentences(
   signal: AbortSignal,
   phone?: PhoneContext,
 ): AsyncGenerator<string> {
+  const messages = [
+    { role: 'system' as const, content: buildSystemPrompt(agent, phone) },
+    ...explainAnswers(normaliseHistory(history, agent.greeting), agent),
+  ];
+  if (isGroqConfigured()) {
+    const groq = await startGroqReply(messages, signal);
+    let answered = false;
+    try {
+      if (groq) {
+        for await (const sentence of sentencesOf(groq, agent)) {
+          answered = true;
+          yield sentence;
+        }
+      }
+    } catch (err) {
+      signal.throwIfAborted();
+      console.error('[Groq] stopped in the middle of an answer:', err instanceof Error ? err.message : err);
+    }
+    if (answered) return;
+  }
   const res = await call(
     '/v2/chat/completions',
-    {
-      model: 'sarvam-105b-conversations',
-      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent)],
-      temperature: 0.4,
-      max_tokens: 400,
-      stream: true,
-    },
+    { model: 'sarvam-105b-conversations', messages, temperature: 0.4, max_tokens: 400, stream: true },
     signal,
   );
+  yield* sentencesOf(res, agent);
+}
+
+/** Cuts a streamed answer into the pieces that are spoken. */
+async function* sentencesOf(res: Response, agent: AiVoiceAgent): AsyncGenerator<string> {
   if (!res.body) throw new SarvamError('Sarvam returned no reply. Try again.');
 
   const decoder = new TextDecoder();
