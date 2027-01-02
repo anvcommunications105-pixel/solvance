@@ -30,6 +30,8 @@ export interface AiCallRecord {
   agentId: string;
   agentName: string;
   callUuid: string;
+  /** Left out for Vobiz. */
+  line?: 'gsm';
   maskedTo: string;
   startedBy: string;
   startedAt: string;

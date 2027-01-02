@@ -57,6 +57,7 @@ const callSchema = z.object({
   phone: z.string().trim().min(8).max(20),
   /** Automated calls need the agreement of the person who is called. */
   consentConfirmed: z.literal(true),
+  line: z.enum(['vobiz', 'gsm']).default('vobiz'),
 });
 
 /** SIM calls need audio in both directions, which the USB IVR does not provide. */
@@ -116,6 +117,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
         .sort((a, b) => a.name.localeCompare(b.name)),
       voiceReady: isSarvamConfigured(),
       callerId: calls.callerIdFor(user),
+      gsm: calls.gsmState(user),
     });
   });
 
@@ -293,7 +295,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
       return void res.status(503).json({ error: 'Add SARVAM_API_KEY in Render to use the AI voice.', code: 'SARVAM_NOT_CONFIGURED' });
     }
     try {
-      res.status(201).json({ call: await calls.start(agent, user, parsed.data.phone) });
+      res.status(201).json({ call: await calls.start(agent, user, parsed.data.phone, parsed.data.line) });
     } catch (err) {
       if (err instanceof AiCallError) return void res.status(err.status).json({ error: err.message, code: err.code });
       console.error('[AI call] could not start:', err);

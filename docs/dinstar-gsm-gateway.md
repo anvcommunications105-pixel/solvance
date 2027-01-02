@@ -1,6 +1,6 @@
 # DINSTAR GSM gateway
 
-Status: monitoring only. Calls through the gateway are not built yet.
+Status: monitoring works. AI calls through the gateway are in test: only the Super Admin can make them, one at a time. They have been tested with a simulated gateway, not yet with a real call.
 
 Solvance runs on the internet and cannot reach an address such as `192.168.11.1`. A small program, the connector, runs on a computer in the same network as the gateway. It reads the gateway and reports to Solvance every 10 seconds.
 
@@ -15,12 +15,19 @@ The connector tries again by itself when the gateway, the network or Solvance is
 
 ## What it reads
 
-One request from the DINSTAR HTTP API v202011: `GET /api/get_port_info` with `type,number,reg,callstate,signal`. It does not read IMEI, IMSI or ICCID, and it changes nothing on the gateway.
+One request from the DINSTAR HTTP API v202011: `GET /api/get_port_info` with `type,number,reg,callstate,signal`. It does not read IMEI, IMSI or ICCID, and it changes no setting of the gateway.
 
 A report older than 45 seconds counts as unknown. Solvance then shows "Unknown" instead of old numbers.
 
-## Before calls can work
+## Calls
 
-- The SIP trunk of the gateway must hold the address of the computer that runs the connector.
-- The gateway's `IP->Tel` and `Tel->IP` routes must point to the right SIM ports.
-- The call audio must be connected to the AI agent and tested with one approved real call.
+1. Solvance checks the number (do-not-call list, calling hours, limits) and sends the order to the connector over a secure connection that the connector keeps open.
+2. The connector calls through the gateway with SIP over UDP and G.711 sound.
+3. When the customer picks up, the connector joins the sound to the AI agent. Vobiz is not used.
+
+Settings in the gateway:
+
+- **SIP trunk 31**: the address of the computer that runs the connector, port 5060. The connector prints this address when it starts.
+- **IP->Tel routing**: source SIP trunk 31, destination port 21. The gateway alone decides which SIM port makes the call.
+
+Not built: incoming calls, manual calls from the softphone, choosing the SIM port from Solvance, several calls at once, and recordings.

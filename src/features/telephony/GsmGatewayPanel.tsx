@@ -25,7 +25,8 @@ interface Gateway extends Partial<GatewaySettings> {
   model: string;
   connectorOnline: boolean;
   online: boolean;
-  callingBlocker: string;
+  callingNote: string;
+  canCall: boolean;
   ports: { port: number; agencyId: string | null; agencyName: string | null; state: PortState | null }[];
   channels: { total: number; registered: number; available: number; busy: number };
   events: { at: string; text: string }[];
@@ -234,7 +235,9 @@ export function GsmGatewayPanel() {
               </div>
             )}
 
-            <p className="rounded-control bg-bg-muted p-3 text-xs text-text-secondary">{g.callingBlocker}</p>
+            <p className="rounded-control bg-bg-muted p-3 text-xs text-text-secondary">
+              {g.callingNote} {g.canCall ? 'The line to the office computer is ready.' : 'The line to the office computer is not connected.'}
+            </p>
 
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(

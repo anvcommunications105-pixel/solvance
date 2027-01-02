@@ -4,7 +4,7 @@ import { Badge, Button, Card, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUsbIvrStore } from '@/store/useUsbIvrStore';
-import { AgentSelect, useCallableAgents } from './AgentSelect';
+import { AgentSelect, CallLine, lineBlocker, LineSelect, useCallableAgents } from './AgentSelect';
 
 interface AiCall {
   id: string;
@@ -130,7 +130,8 @@ export function useAiCall(onCallChange?: () => void) {
     busy,
     error,
     run,
-    start: (agentId: string, phone: string, consentConfirmed: boolean) => post(`/ai-agents/${agentId}/call`, { phone, consentConfirmed }),
+    start: (agentId: string, phone: string, consentConfirmed: boolean, line: CallLine) =>
+      post(`/ai-agents/${agentId}/call`, { phone, consentConfirmed, line }),
     clear: () => setCall(null),
     end: () => (call ? post(`/ai-agents/calls/${call.id}/end`) : Promise.resolve()),
   };
@@ -147,6 +148,7 @@ export function AiDialer({
 }) {
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
+  const [line, setLine] = useState<CallLine>('vobiz');
   const { call, active, busy, error, run, start, end } = useAiCall(onCallChange);
   const usbSelected = useUsbIvrStore((st) => st.provider === 'usb_ivr');
   const selectProvider = useUsbIvrStore((st) => st.selectProvider);
@@ -157,7 +159,7 @@ export function AiDialer({
       <Card className="space-y-4 p-4">
         <div>
           <h2 className="text-sm font-bold text-text">AI dialer</h2>
-          <p className="text-xs text-text-muted">A real call through Vobiz. It uses Vobiz balance and Sarvam credit.</p>
+          <p className="text-xs text-text-muted">{line === 'gsm' ? 'A real call through your own SIM. It uses the SIM plan and Sarvam credit.' : 'A real call through Vobiz. It uses Vobiz balance and Sarvam credit.'}</p>
         </div>
         {!setup ? (
           <p role={setupError ? 'alert' : undefined} className="text-xs text-text-muted">
@@ -168,9 +170,12 @@ export function AiDialer({
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (agentId) void start(agentId, phone, consent);
+              if (agentId) void start(agentId, phone, consent, line);
             }}
           >
+            {setup.gsm && (
+              <LineSelect value={line} onChange={setLine} disabled={active} className="min-h-[48px] w-full rounded-control border border-border bg-bg-surface px-3 text-sm" />
+            )}
             <AgentSelect
               agents={setup.agents}
               value={agentId}
@@ -191,7 +196,7 @@ export function AiDialer({
               </Button>
             </div>
             <p className="text-xs text-text-muted">
-              {setup.callerId ? `The customer sees ${setup.callerId}.` : 'No Vobiz number is assigned to you. Ask your Super Admin.'}
+              {lineBlocker(line, setup) ?? (line === 'gsm' ? 'The customer sees the number of your SIM.' : `The customer sees ${setup.callerId}.`)}
             </p>
             <label className="flex items-start gap-2 text-xs text-text">
               <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -213,7 +218,7 @@ export function AiDialer({
               <Button
                 type="submit"
                 className="w-full"
-                disabled={busy || usbSelected || !agentId || !setup.voiceReady || !consent || !phone.trim() || !setup.callerId}
+                disabled={busy || usbSelected || !agentId || !setup.voiceReady || !consent || !phone.trim() || Boolean(lineBlocker(line, setup))}
               >
                 <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call with AI'}
               </Button>

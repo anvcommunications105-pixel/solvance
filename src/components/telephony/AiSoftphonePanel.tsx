@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bot, Phone, PhoneOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Primitives';
-import { AgentSelect, useCallableAgents } from '@/features/telephony/AgentSelect';
+import { AgentSelect, CallLine, lineBlocker, LineSelect, useCallableAgents } from '@/features/telephony/AgentSelect';
 import { CallDetails, STATUS, useAiCall } from '@/features/telephony/CallWithAi';
 import { normalizePhoneToE164 } from '@/store/useTelephonyStore';
 import { DialKeypad, DialNumberInput } from './DialPad';
@@ -17,6 +17,7 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
   const { setup, error: setupError, agentId, setAgentId } = useCallableAgents();
   /** The number that agreed to an automated call. Another number needs its own agreement. */
   const [consentFor, setConsentFor] = useState('');
+  const [line, setLine] = useState<CallLine>('vobiz');
   const { call, active, busy, error, start, end, clear } = useAiCall();
 
   const errorNote = (error || setupError) && (
@@ -63,19 +64,20 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
   const consent = number !== null && consentFor === number;
   const blocker = !setup.voiceReady
     ? 'The AI voice is not set up. Add SARVAM_API_KEY in Render, under Environment.'
-    : !setup.callerId
-      ? 'No Vobiz number is assigned to you. Ask your Super Admin.'
-      : null;
+    : lineBlocker(line, setup);
 
   return (
     <form
       className="flex flex-1 flex-col justify-between gap-3.5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (agentId && number && consent) void start(agentId, number, true);
+        if (agentId && number && consent) void start(agentId, number, true, line);
       }}
     >
       <div className="space-y-3.5">
+        {setup.gsm && (
+          <LineSelect value={line} onChange={setLine} className="min-h-[40px] w-full rounded-xl border border-border bg-bg-muted px-3 text-xs font-medium text-text" />
+        )}
         <label className="block text-[11px] font-semibold text-text-muted">
           AI agent
           <AgentSelect
@@ -110,7 +112,7 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
           <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call with AI'}
         </Button>
         <p className="text-center text-[10px] text-text-muted">
-          {blocker ?? `The customer sees ${setup.callerId}. Uses Vobiz balance and Sarvam credit.`}
+          {blocker ?? (line === 'gsm' ? 'The customer sees the number of your SIM. Uses the SIM plan and Sarvam credit.' : `The customer sees ${setup.callerId}. Uses Vobiz balance and Sarvam credit.`)}
         </p>
       </div>
     </form>

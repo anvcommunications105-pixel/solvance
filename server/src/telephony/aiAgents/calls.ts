@@ -6,6 +6,9 @@ import { mockDb } from '../../data/mockDb.ts';
 import { scheduleSaveDatabase } from '../../data/persistence.ts';
 import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
+import type { GsmCallEnd, GsmLine } from '../dinstar/line.ts';
+import { freePorts } from '../dinstar/service.ts';
+import { dinstarStore } from '../dinstar/store.ts';
 import { maskPhoneNumber, normalizeToE164 } from '../phone.ts';
 import type { TelephonyProvider } from '../provider.ts';
 import { escapeXml, isWithinCallingHours, runPreCallChecks } from '../routing.ts';
@@ -33,6 +36,8 @@ interface LiveCall {
   pickedUp?: boolean;
   closeSocket?: () => void;
   phoneCall?: TelephonyCallRecord;
+  /** The gateway of a call over an own SIM. */
+  gatewayId?: string;
   endReason?: string;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -54,7 +59,22 @@ export class AiCalls {
   constructor(
     private readonly provider: TelephonyProvider,
     private readonly io: Pick<SocketIOServer, 'emit'>,
-  ) {}
+    private readonly gsm?: GsmLine,
+  ) {
+    if (gsm) gsm.onEnded = (id, end) => this.gsmEnded(id, end);
+  }
+
+  /** Calls over an own SIM are in test, so only the Super Admin has them. `null` means that there is no gateway. */
+  gsmState(user: User): { gatewayId: string; blocker: string | null } | null {
+    const gateway = user.role === 'Super Admin' && this.gsm ? dinstarStore.gateways[0] : undefined;
+    if (!gateway) return null;
+    const blocker = !this.gsm!.isReady(gateway.id)
+      ? 'The connector on the office computer is not running.'
+      : freePorts(gateway.id).length === 0
+        ? 'No SIM in the gateway is free and on the network.'
+        : null;
+    return { gatewayId: gateway.id, blocker };
+  }
 
   /** The number shown to the customer. Everyone except a Super Admin uses the number assigned to them. */
   callerIdFor(user: User): string | null {
@@ -67,24 +87,29 @@ export class AiCalls {
     return normalizeToE164(number);
   }
 
-  async start(agent: AiVoiceAgent, user: User, phone: string): Promise<AiCallRecord> {
+  async start(agent: AiVoiceAgent, user: User, phone: string, line: 'vobiz' | 'gsm' = 'vobiz'): Promise<AiCallRecord> {
+    const gsm = line === 'gsm' ? this.gsmState(user) : undefined;
+    if (gsm === null) throw new AiCallError('Calls over the GSM gateway are not available to you.', 'GSM_NOT_AVAILABLE', 403);
+    if (gsm?.blocker) throw new AiCallError(gsm.blocker, 'GSM_NOT_READY', 409);
     const publicBase = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/$/, '');
-    if (!publicBase.startsWith('https://')) {
+    if (!gsm && !publicBase.startsWith('https://')) {
       throw new AiCallError('AI calls need PUBLIC_BASE_URL set to the https address of this site.', 'PUBLIC_URL_REQUIRED', 503);
     }
     if (this.live) throw new AiCallError('Another AI call is running. Wait for it to end.', 'AI_CALL_ACTIVE', 409);
-    const callerId = this.callerIdFor(user);
-    if (!callerId) throw new AiCallError('No Vobiz number is assigned to you. Ask your Super Admin.', 'CALLER_ID_REQUIRED', 403);
+    const callerId = gsm ? '' : this.callerIdFor(user);
+    if (callerId === null) throw new AiCallError('No Vobiz number is assigned to you. Ask your Super Admin.', 'CALLER_ID_REQUIRED', 403);
 
-    const route = resolveVoiceRouteAndIdentity({
-      agencyId: agent.agencyId,
-      lenderId: null,
-      callPurpose: 'collections',
-      requestedRoute: undefined,
-      requestedCallerId: callerId,
-      isSuperAdmin: user.role === 'Super Admin',
-    });
-    if (!route.allowed) throw new AiCallError(route.reason || 'This number cannot be used for calls.', route.code || 'ROUTE_BLOCKED', 403);
+    const route = gsm
+      ? null
+      : resolveVoiceRouteAndIdentity({
+          agencyId: agent.agencyId,
+          lenderId: null,
+          callPurpose: 'collections',
+          requestedRoute: undefined,
+          requestedCallerId: callerId,
+          isSuperAdmin: user.role === 'Super Admin',
+        });
+    if (route && !route.allowed) throw new AiCallError(route.reason || 'This number cannot be used for calls.', route.code || 'ROUTE_BLOCKED', 403);
 
     const check = runPreCallChecks({
       phone,
@@ -95,6 +120,7 @@ export class AiCalls {
       agentStatus: 'Available',
       sipRegistered: true,
       micGranted: true,
+      ownSim: Boolean(gsm),
     });
     if (!check.allowed || !check.e164) {
       throw new AiCallError(check.reason || 'This call is not allowed.', check.code || 'PRE_CALL_CHECK_FAILED');
@@ -123,6 +149,7 @@ export class AiCalls {
       startedAt: new Date().toISOString(),
       status: 'dialing',
       transcript: [],
+      ...(gsm ? { line: 'gsm' as const } : {}),
     };
     const conversation = new AiPhoneCall({
       agent: { ...agent },
@@ -136,6 +163,7 @@ export class AiCalls {
       to,
       token: crypto.randomBytes(32).toString('hex'),
       conversation,
+      gatewayId: gsm?.gatewayId,
       timer: setTimeout(() => void this.end(record.id, 'no_answer'), ANSWER_LIMIT_MS),
     };
     this.live = live;
@@ -145,50 +173,53 @@ export class AiCalls {
     const webhook = (event: string) =>
       `${publicBase}/webhooks/vobiz${secret ? `/${secret}` : ''}/${event}?dir=outbound&source=api&aiCall=${record.id}&callerId=${encodeURIComponent(callerId)}`;
     try {
-      const phoneCall = await this.provider.placeCall({
-        from: callerId,
-        to,
-        answerUrl: webhook('answer'),
-        hangupUrl: webhook('hangup'),
-        accountId: account?.id,
-        accountNumber: account?.accountNumber,
-        customerName: account?.customerName,
-        overdueAmount: account?.overdueAmount,
-        agentName: `${agent.name} (AI)`,
-        campaign: account?.campaign,
-        timeLimitSec: agent.maxDurationMin * 60 + 60,
-      });
-      record.callUuid = phoneCall.callUuid;
-      live.phoneCall = phoneCall;
-      Object.assign(phoneCall, {
-        aiCall: true,
-        agencyId: agent.agencyId,
-        userId: user.id,
-        callerId: phoneCall.from,
-        recipientNumber: phoneCall.to,
-        idempotencyKey: `attempt-${phoneCall.callUuid}`,
-        providerRoute: route.providerRoute,
-        callPurpose: route.callPurpose,
-        legType: 'outbound_ai',
-        providerReportedCallerId: phoneCall.from,
-        callerIdVerified: route.callerIdVerified,
-        recordingStatus: 'not_recorded',
-      } satisfies Partial<TelephonyCallRecord>);
-      upsertVoiceCostLedgerEntry({
-        callAttemptId: `attempt-${phoneCall.callUuid}`,
-        callUuid: phoneCall.callUuid,
-        agencyId: agent.agencyId,
-        callPurpose: route.callPurpose,
-        providerRoute: route.providerRoute,
-        legType: 'outbound_ai',
-        selectedOutboundIdentity: route.outboundCallerId || callerId,
-        providerCallId: phoneCall.vobizCallUuid || null,
-        providerReportedCallerId: phoneCall.from,
-        callerIdVerified: route.callerIdVerified,
-        status: phoneCall.status,
-        startedAt: phoneCall.startedAt,
-        costSource: 'unavailable',
-      });
+      if (!route) this.orderGsmCall(live);
+      else {
+        const phoneCall = await this.provider.placeCall({
+          from: callerId,
+          to,
+          answerUrl: webhook('answer'),
+          hangupUrl: webhook('hangup'),
+          accountId: account?.id,
+          accountNumber: account?.accountNumber,
+          customerName: account?.customerName,
+          overdueAmount: account?.overdueAmount,
+          agentName: `${agent.name} (AI)`,
+          campaign: account?.campaign,
+          timeLimitSec: agent.maxDurationMin * 60 + 60,
+        });
+        record.callUuid = phoneCall.callUuid;
+        live.phoneCall = phoneCall;
+        Object.assign(phoneCall, {
+          aiCall: true,
+          agencyId: agent.agencyId,
+          userId: user.id,
+          callerId: phoneCall.from,
+          recipientNumber: phoneCall.to,
+          idempotencyKey: `attempt-${phoneCall.callUuid}`,
+          providerRoute: route.providerRoute,
+          callPurpose: route.callPurpose,
+          legType: 'outbound_ai',
+          providerReportedCallerId: phoneCall.from,
+          callerIdVerified: route.callerIdVerified,
+          recordingStatus: 'not_recorded',
+        } satisfies Partial<TelephonyCallRecord>);
+        upsertVoiceCostLedgerEntry({
+          callAttemptId: `attempt-${phoneCall.callUuid}`,
+          callUuid: phoneCall.callUuid,
+          agencyId: agent.agencyId,
+          callPurpose: route.callPurpose,
+          providerRoute: route.providerRoute,
+          legType: 'outbound_ai',
+          selectedOutboundIdentity: route.outboundCallerId || callerId,
+          providerCallId: phoneCall.vobizCallUuid || null,
+          providerReportedCallerId: phoneCall.from,
+          callerIdVerified: route.callerIdVerified,
+          status: phoneCall.status,
+          startedAt: phoneCall.startedAt,
+          costSource: 'unavailable',
+        });
+      }
     } catch (err) {
       clearTimeout(live.timer);
       this.live = null;
@@ -200,11 +231,30 @@ export class AiCalls {
       action: 'AI_CALL_STARTED',
       entity: 'ai_voice_agent',
       entityId: agent.id,
-      detailsJson: { agencyId: agent.agencyId, callId: record.id, callUuid: record.callUuid, to: record.maskedTo, consentConfirmed: true },
+      detailsJson: { agencyId: agent.agencyId, callId: record.id, callUuid: record.callUuid, to: record.maskedTo, line, consentConfirmed: true },
     });
     aiAgentStore.calls.unshift(record);
     aiAgentStore.calls.length = Math.min(aiAgentStore.calls.length, MAX_STORED_CALLS);
     return record;
+  }
+
+  private orderGsmCall({ record, gatewayId = '', to, token, agent }: LiveCall): void {
+    // Indian networks take the ten digits of a national number. Others need the country code.
+    const digits = to.startsWith('+91') ? to.slice(3) : `00${to.slice(1)}`;
+    const sent = this.gsm?.call(gatewayId, { id: record.id, to: digits, token, maxSec: agent.maxDurationMin * 60 + 60 });
+    if (!sent) throw new Error('The connection to the office computer was lost. Try again.');
+    record.callUuid = `gsm-${record.id}`;
+  }
+
+  /** The connector reports that a call over the gateway is over. */
+  private gsmEnded(id: string, { answered, code, reason }: GsmCallEnd): void {
+    const live = this.live;
+    if (live?.record.id !== id) return;
+    // 480, 486, 487, 603: not reachable, busy, rang out, refused.
+    const notReached = [480, 486, 487, 603].includes(code);
+    if (live.record.answeredAt) this.finish(live, 'customer_hung_up');
+    else if (answered) this.finish(live, code === 200 && reason === 'Ended' ? 'audio_not_connected' : 'no_answer');
+    else this.finish(live, notReached ? 'no_answer' : `The gateway could not place the call: ${reason} (${code}).`);
   }
 
   /** What Vobiz should do when the customer picks up. */
@@ -270,7 +320,8 @@ export class AiCalls {
     if (live?.record.id !== id) return;
     live.endReason ??= reason;
     try {
-      if (live.record.callUuid) await this.provider.hangup(live.record.callUuid);
+      if (live.gatewayId) this.gsm?.hangup(live.gatewayId, id);
+      else if (live.record.callUuid) await this.provider.hangup(live.record.callUuid);
     } catch (err) {
       console.error('[AI call] hangup failed:', err instanceof Error ? err.message : err);
     }

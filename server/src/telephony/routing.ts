@@ -46,6 +46,8 @@ export interface PreCallCheckInput {
   micGranted?: boolean;
   dncOverrideReason?: string;
   dryRun?: boolean;
+  /** Calls over an own SIM do not use the Vobiz wallet. */
+  ownSim?: boolean;
   now?: Date;
 }
 
@@ -223,7 +225,7 @@ export function runPreCallChecks(input: PreCallCheckInput): PreCallCheckResult {
   }
 
   // 6. VOBIZ wallet balance, concurrency & rate caps
-  if (telephonyStore.walletBalanceInr < telephonyStore.compliance.minWalletBalanceInr) {
+  if (!input.ownSim && telephonyStore.walletBalanceInr < telephonyStore.compliance.minWalletBalanceInr) {
     checks.push({
       name: 'VOBIZ Wallet Balance',
       status: 'fail',

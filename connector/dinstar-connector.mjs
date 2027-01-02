@@ -2,16 +2,20 @@
  * Runs on a computer in the same network as the DINSTAR GSM gateway and tells Solvance how the gateway is doing.
  * Solvance on the internet cannot reach 192.168.x.x addresses, so this program always makes the connection itself.
  *
- * It only reads: the one gateway request it can make is GET /api/get_port_info from the DINSTAR HTTP API.
+ * From the gateway's HTTP API it only reads GET /api/get_port_info. It changes no setting of the gateway.
+ * When Solvance orders a call, it places that call through the gateway with SIP and carries the sound.
  * The gateway password stays on this computer.
  *
  * Start: node --env-file=connector.env dinstar-connector.mjs
  */
 import crypto from 'node:crypto';
 import https from 'node:https';
+import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { AiLine } from './ai-line.mjs';
+import { SipPhone } from './sip-phone.mjs';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PORT_INFO = '/api/get_port_info?info_type=type,number,reg,callstate,signal';
 const TIMEOUT_MS = 8000;
 const PRIVATE = /^(127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
@@ -66,6 +70,9 @@ export async function readGateway({ url, user, password }) {
     res = await get(base, PORT_INFO, { Authorization: digestHeader({ challenge, method: 'GET', uri: PORT_INFO, user, password }) });
   }
   if (res.status === 401 || res.status === 403) throw new WrongLogin('the gateway did not accept the API user name or password');
+  if (/api is disable/i.test(res.body)) {
+    throw new Error('the HTTP API of the gateway is off. Choose New Version under Mobile Configuration, Basic Configuration, and press Save.');
+  }
   if (res.status !== 200) throw new Error(`the gateway answered with status ${res.status}`);
   let data;
   try {
@@ -91,6 +98,17 @@ export async function readGateway({ url, user, password }) {
   };
 }
 
+/** The address of this computer in the network of the gateway. The SIP trunk of the gateway must name this address. */
+function ownAddress(gatewayHost) {
+  const number = (ip) => ip.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+  for (const { address, netmask, family } of Object.values(os.networkInterfaces()).flat()) {
+    if (family !== 'IPv4') continue;
+    const mask = number(netmask);
+    if ((number(address) & mask) === (number(gatewayHost) & mask)) return address;
+  }
+  return null;
+}
+
 async function main() {
   const need = (name) => {
     const value = (process.env[name] ?? '').trim();
@@ -113,6 +131,34 @@ async function main() {
     if (text !== last) console.log(`${new Date().toLocaleTimeString()}  ${text}`);
     last = text;
   };
+
+  const host = new URL(gateway.url).hostname;
+  const localIp = ownAddress(host);
+  if (!localIp) say(`This computer has no address in the network of ${host}, so it cannot make calls.`);
+  else {
+    const phone = new SipPhone({
+      host,
+      port: Number(process.env.GATEWAY_SIP_PORT) || 5060,
+      localIp,
+      localPort: Number(process.env.LOCAL_SIP_PORT) || 5060,
+    });
+    try {
+      await phone.open();
+      const line = new AiLine({ solvance, key, phone, say: (text) => console.log(`${new Date().toLocaleTimeString()}  ${text}`) });
+      line.start();
+      console.log(`Calls use the address ${localIp}:${phone.localPort}. The SIP trunk of the gateway must have this address.`);
+      for (const signal of ['SIGINT', 'SIGTERM']) {
+        process.on(signal, () => {
+          line.stop();
+          // Leaves time for the hang-up to reach the gateway.
+          setTimeout(() => process.exit(0), 1000);
+        });
+      }
+    } catch (err) {
+      console.error(`Calls are off: port 5060 on ${localIp} could not be opened (${err.code}). Is another SIP program running?`);
+    }
+  }
+
   let failures = 0;
   let loginWait = 0;
   for (;;) {

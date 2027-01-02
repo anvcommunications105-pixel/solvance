@@ -7,7 +7,11 @@ interface CallableAgents {
   voiceReady: boolean;
   /** The Vobiz number that customers see, if the user may place calls. */
   callerId: string | null;
+  /** The GSM gateway with own SIM cards. `null` if the user may not call through it. */
+  gsm: { blocker: string | null } | null;
 }
+
+export type CallLine = 'vobiz' | 'gsm';
 
 const CHANGED = 'ai-agents-changed';
 const REFRESH_MS = 20_000;
@@ -48,6 +52,22 @@ export function useCallableAgents() {
   // An agent that was deactivated or deleted is no longer chosen.
   const agentId = setup?.agents.some((a) => a.id === chosenId) ? chosenId : '';
   return { setup, error, agentId, setAgentId, reload };
+}
+
+/** Chooses between Vobiz and the own SIM. Shown only to people who have both. */
+export function LineSelect({ value, onChange, disabled, className }: { value: CallLine; onChange: (line: CallLine) => void; disabled?: boolean; className: string }) {
+  return (
+    <select aria-label="Call line" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as CallLine)} className={className}>
+      <option value="vobiz">Vobiz</option>
+      <option value="gsm">Own SIM, GSM gateway (test)</option>
+    </select>
+  );
+}
+
+/** Why no call can be made over this line right now. */
+export function lineBlocker(line: CallLine, { gsm, callerId }: CallableAgents): string | null {
+  if (line === 'gsm') return gsm ? gsm.blocker : 'The GSM gateway is not available to you.';
+  return callerId ? null : 'No Vobiz number is assigned to you. Ask your Super Admin.';
 }
 
 export function AgentSelect({

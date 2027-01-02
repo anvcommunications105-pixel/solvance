@@ -8,18 +8,17 @@ import { resolveCanonicalRole } from '../../services/rbacPolicy.ts';
 import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { maskPhoneNumber } from '../phone.ts';
+import type { GsmLine } from './line.ts';
+import { gatewayForKey, isConnectorOnline, isIdle, isRegistered, sha256 } from './service.ts';
 import { DinstarGateway, DinstarLive, DinstarPort, DinstarReport, dinstarStore } from './store.ts';
 
-/** The connector reports every REPORT_EVERY_SEC. Older news says nothing about now. */
 const REPORT_EVERY_SEC = 10;
-const STALE_MS = 45_000;
 const MAX_EVENTS = 50;
 
-const CALLING_BLOCKER =
-  'This gateway is monitored only. Calls through it stay off until the call audio has been connected and tested with one approved real call.';
+const CALLING_NOTE =
+  'Calls through your own SIM are in test. Only the Super Admin can make them, one at a time, from the AI dialer. The gateway decides which SIM port it uses.';
 
 const isPrivateAddress = (ip: string) => isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
-const sha256 = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 
 const gatewaySchema = z.object({
   label: z.string().trim().min(2).max(80),
@@ -51,8 +50,6 @@ const reportSchema = z.object({
     .default([]),
 });
 
-export const isRegistered = (p: DinstarPort) => p.reg === 'REGISTER_OK';
-const isIdle = (p: DinstarPort) => p.callstate.toLowerCase() === 'idle';
 const isUnknown = (p: DinstarPort) => p.callstate.toLowerCase() === 'unknown';
 
 /** Notes what changed, so that a SIM that drops off the network now and then can be seen. */
@@ -68,17 +65,14 @@ function changes(before: DinstarReport | undefined, now: DinstarReport): Dinstar
   return events;
 }
 
-export function createDinstarRouter(): Router {
+export function createDinstarRouter(line?: Pick<GsmLine, 'disconnect' | 'isReady'>): Router {
   const router = Router();
 
   /** Sent by the connector on the office network, which signs in with its own key. */
   router.post('/connector/report', (req, res) => {
     res.locals.skipSave = true;
     const key = /^Bearer (\S{20,200})$/.exec(req.headers.authorization ?? '')?.[1];
-    const hash = Buffer.from(key ? sha256(key) : '');
-    const gateway = dinstarStore.gateways.find(
-      (g) => g.connectorKeyHash?.length === hash.length && crypto.timingSafeEqual(Buffer.from(g.connectorKeyHash), hash),
-    );
+    const gateway = key ? gatewayForKey(key) : undefined;
     if (!gateway) return void res.status(401).json({ error: 'The connector key is not valid. Create a new one in Telephony Settings.' });
     const parsed = reportSchema.safeParse(req.body);
     if (!parsed.success) return void res.status(400).json({ error: 'The report is not valid' });
@@ -105,7 +99,7 @@ export function createDinstarRouter(): Router {
   const describe = (gateway: DinstarGateway, user: User) => {
     const isOwner = user.role === 'Super Admin';
     const live = dinstarStore.live.get(gateway.id);
-    const connectorOnline = Boolean(live && Date.now() - live.reportedAt < STALE_MS);
+    const connectorOnline = isConnectorOnline(gateway.id);
     const online = connectorOnline && live!.report.ok;
     const mayUse = (port: number) => isOwner || (Boolean(user.agencyId) && gateway.agencyByPort[port] === user.agencyId);
     const known = online ? live!.report.ports.filter((p) => mayUse(p.port)) : [];
@@ -128,7 +122,8 @@ export function createDinstarRouter(): Router {
       model: gateway.model,
       connectorOnline,
       online,
-      callingBlocker: CALLING_BLOCKER,
+      callingNote: CALLING_NOTE,
+      canCall: Boolean(line?.isReady(gateway.id)),
       ports,
       channels: {
         total: ports.length,
@@ -219,6 +214,7 @@ export function createDinstarRouter(): Router {
     const gateway = res.locals.gateway as DinstarGateway;
     dinstarStore.gateways = dinstarStore.gateways.filter((g) => g !== gateway);
     dinstarStore.live.delete(gateway.id);
+    line?.disconnect(gateway.id);
     audit(res.locals.user as User, 'GSM_GATEWAY_DELETED', gateway);
     res.json({ ok: true });
   });
@@ -229,6 +225,7 @@ export function createDinstarRouter(): Router {
     const key = crypto.randomBytes(32).toString('base64url');
     gateway.connectorKeyHash = sha256(key);
     dinstarStore.live.delete(gateway.id);
+    line?.disconnect(gateway.id);
     audit(res.locals.user as User, 'GSM_GATEWAY_KEY_CREATED', gateway);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ key });

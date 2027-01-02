@@ -38,6 +38,7 @@ import {
 } from './data/persistence.ts';
 import { createTelephonyProvider, startRecordingFallbackSync } from './telephony/provider.ts';
 import { createVobizWebhookRouter } from './telephony/webhooks.ts';
+import { GsmLine } from './telephony/dinstar/line.ts';
 import { createDinstarRouter } from './telephony/dinstar/routes.ts';
 import { createUsbIvrRouter } from './telephony/usbIvr/routes.ts';
 import { AiCalls } from './telephony/aiAgents/calls.ts';
@@ -168,13 +169,15 @@ const io = new SocketIOServer(server, {
   },
 });
 const telephonyProvider = createTelephonyProvider(io);
-const aiCalls = new AiCalls(telephonyProvider, io);
+const gsmLine = new GsmLine();
+gsmLine.attach(server);
+const aiCalls = new AiCalls(telephonyProvider, io, gsmLine);
 aiCalls.attach(server);
 
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/usb-ivr', createUsbIvrRouter());
-app.use('/api/dinstar', createDinstarRouter());
+app.use('/api/dinstar', createDinstarRouter(gsmLine));
 app.use('/api/ai-agents', createAiAgentsRouter(aiCalls));
 app.use('/api', onboardingRoutes);
 app.use('/api/dashboard', authenticate, requireActiveSubscription, dashboardRoutes);

@@ -40,7 +40,7 @@ describe('AI voice agent configuration', () => {
     startCall.mockClear();
     const app = express();
     app.use(express.json());
-    app.use('/ai', createAiAgentsRouter({ callerIdFor: () => null, start: startCall } as unknown as AiCalls));
+    app.use('/ai', createAiAgentsRouter({ callerIdFor: () => null, gsmState: () => null, start: startCall } as unknown as AiCalls));
     server = app.listen(0);
   });
   afterEach(() => {
