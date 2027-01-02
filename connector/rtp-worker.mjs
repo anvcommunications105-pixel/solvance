@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
 import { parentPort, workerData } from 'node:worker_threads';
+import { echoGuard, loudness } from './echo-guard.mjs';
 import { CODECS } from './g711.mjs';
 import { playout } from './playout.mjs';
 
@@ -17,9 +18,10 @@ const TIMER_ERROR_MS = 17;
 const socket = dgram.createSocket('udp4');
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const queue = playout();
+const guard = echoGuard();
 const stats = { frames: 0, latestMs: 0, received: 0, lost: 0 };
-/** Loudness of the phone side in dB, apart from and during the agent's speech. */
-const levels = { quiet: [], agentSpeaks: [] };
+/** Loudness of the phone side in dB. */
+const levels = { customer: [], echo: [] };
 let media = null;
 let lastSequence = -1;
 let closing = false;
@@ -46,6 +48,7 @@ function send() {
     const { samples, markers } = queue.next(FRAME_SAMPLES, performance.now());
     for (let i = 0; i < FRAME_SAMPLES; i++) packet[12 + i] = samples ? codec.encode(samples[i]) : codec.silence;
     socket.send(packet, media.port, media.host);
+    guard.sent(performance.now(), samples ? loudness(samples) : -60);
     for (const marker of markers) parentPort.postMessage({ marker });
     stats.frames += 1;
     next += FRAME_MS;
@@ -71,9 +74,10 @@ socket.on('message', (packet, from) => {
   const end = packet[0] & 0x20 ? packet.length - packet[packet.length - 1] : packet.length;
   if (start >= end) return;
   const samples = Int16Array.from(packet.subarray(start, end), codec.decode);
-  const power = samples.reduce((sum, v) => sum + v * v, 0) / samples.length;
-  (queue.isSpeaking() ? levels.agentSpeaks : levels.quiet).push(Math.round(10 * Math.log10(power / 32768 ** 2 + 1e-9)));
-  parentPort.postMessage({ audio: samples });
+  const db = loudness(samples);
+  const isEcho = guard.isEcho(performance.now(), db);
+  (isEcho ? levels.echo : levels.customer).push(Math.round(db));
+  parentPort.postMessage({ audio: isEcho ? new Int16Array(samples.length) : samples });
 });
 
 const level = (list, share) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * share)] : null);
@@ -94,9 +98,9 @@ parentPort.on('message', (message) => {
         ...stats,
         latestMs: Math.round(stats.latestMs),
         gaps: queue.gaps(),
-        customerDb: level(levels.quiet, 0.95),
-        noiseDb: level(levels.quiet, 0.2),
-        echoDb: level(levels.agentSpeaks, 0.9),
+        customerDb: level(levels.customer, 0.95),
+        noiseDb: level(levels.customer, 0.2),
+        echo: guard.report(),
       },
     });
     parentPort.close();

@@ -10,8 +10,9 @@ import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { requireVobizSelected } from '../usbIvr/routes.ts';
 import { AiCallError, AiCalls } from './calls.ts';
 import { ChatMessage, isSarvamConfigured, replySentences, resolveVoice, SarvamError, speak, speakerOf, transcribe, VOICES } from './sarvam.ts';
+import { openingLines } from './phoneCall.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
-import { matchVoiceGender } from './voiceGender.ts';
+
 
 const text = (max: number) => z.string().trim().max(max).default('');
 
@@ -28,8 +29,7 @@ const agentSchema = z.object({
   speechRate: z.number().min(0.5).max(2).default(1),
   objective: text(3000),
   instructions: text(20000),
-  // Sarvam speaks at most 2,500 characters at once.
-  greeting: z.string().trim().min(1).max(2000),
+  greeting: z.string().trim().min(1).max(5000),
   closing: text(2000),
   knowledgeBase: text(30000),
   rules: text(10000),
@@ -287,8 +287,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
 
     try {
       if (!parsed.data.audio) {
-        const greeting = matchVoiceGender(agent.greeting, agent);
-        await sendReply(greeting, speak(greeting, agent, abort.signal));
+        for (const line of openingLines(agent)) await sendReply(line, speak(line, agent, abort.signal));
       } else {
         const heard = await transcribe(Buffer.from(parsed.data.audio, 'base64'), agent.language, abort.signal);
         send({ type: 'heard', text: heard });

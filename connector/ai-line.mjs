@@ -102,7 +102,10 @@ export class AiLine {
     on.stats = (s) =>
       this.say(
         `Sound report: ${s.gaps} gaps in the speech, packets at most ${s.latestMs} ms late, ${s.lost} of ${s.received + s.lost} packets lost from the phone, ` +
-          `agent cut short ${call?.cutShort ?? 0} times, customer ${s.customerDb} dB, noise ${s.noiseDb} dB, echo ${s.echoDb} dB`,
+          `agent cut short ${call?.cutShort ?? 0} times, customer ${s.customerDb} dB, noise ${s.noiseDb} dB, ` +
+          (s.echo
+            ? `echo after ${s.echo.delayMs} ms at ${s.echo.strengthDb} dB (${s.echo.likeness}% sure), ${s.echo.silenced} pieces silenced`
+            : 'no echo found'),
       );
     try {
       this.say('Calling through the gateway');

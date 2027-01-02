@@ -115,13 +115,13 @@ describe('AI voice agent configuration', () => {
     };
     expect(await problem({ greeting: '  ' })).toBe('Greeting is empty. Please fill it in.');
     expect(await problem({ name: 'A' })).toBe('Agent name needs at least 2 characters.');
-    expect(await problem({ greeting: 'x'.repeat(2001) })).toBe('Greeting is too long. At most 2,000 characters are possible.');
+    expect(await problem({ greeting: 'x'.repeat(5001) })).toBe('Greeting is too long. At most 5,000 characters are possible.');
     expect(await problem({ instructions: 'x'.repeat(20_001) })).toBe('Instructions is too long. At most 20,000 characters are possible.');
     expect(await problem({ outcomes: ['x'.repeat(81)] })).toBe('Call outcomes is too long. At most 80 characters are possible for each one.');
     expect(await problem({ speechRate: 0 })).toBe('Speech rate: the lowest value is 0.5.');
     expect(await problem({ maxDurationMin: 31 })).toBe('Maximum call minutes: the highest value is 30.');
     expect(await problem({ language: 'xx' })).toBe('Language is missing or not valid.');
-    const long = { objective: 'o'.repeat(3000), instructions: 'i'.repeat(20_000), greeting: 'g'.repeat(2000), rules: 'r'.repeat(10_000) };
+    const long = { objective: 'o'.repeat(3000), instructions: 'i'.repeat(20_000), greeting: 'g'.repeat(5000), rules: 'r'.repeat(10_000) };
     expect((await api('admin1', 'POST', '', { ...body, ...long })).status).toBe(201);
   });
 
@@ -196,6 +196,8 @@ describe('AI voice agent configuration', () => {
     const { id } = (await api('admin1', 'POST', '', body)).body.agent;
 
     expect((await talk('admin1', id, {})).events).toEqual([
+      // This greeting does not say that it is automated, so that comes first, as in a real call.
+      { type: 'reply', text: 'नमस्कार, हा एका स्वयंचलित एआय सहाय्यकाचा कॉल आहे.', audio: 'mp3:नमस्कार, हा एका स्वयंचलित एआय सहाय्यकाचा कॉल आहे.' },
       { type: 'reply', text: 'Namaskar', audio: 'mp3:Namaskar' },
       { type: 'done' },
     ]);

@@ -35,10 +35,29 @@ const PHRASES: Record<AiVoiceAgent['language'], Record<'disclosure' | 'idle' | '
 };
 const DISCLOSES = /स्वयंचलित|स्वचालित|एआय|एआई|automated|\bAI\b/i;
 
-/** What is said first on every call. It always says that an automated assistant is speaking. */
+/** The customer must learn this soon that an automated assistant is speaking. */
+const DISCLOSE_WITHIN_CHARS = 250;
+/** Sarvam takes a limited length at once. */
+const PIECE_CHARS = 600;
+
+/**
+ * What is said first on every call. The first line always says that an automated assistant is speaking, and it is
+ * heard in full. The customer can speak during the others.
+ */
 export function openingLines(agent: AiVoiceAgent): string[] {
-  const greeting = matchVoiceGender(agent.greeting, agent);
-  return DISCLOSES.test(greeting) ? [greeting] : [PHRASES[agent.language].disclosure, greeting];
+  // Quotation marks and bullets come along when a greeting is pasted.
+  const greeting = matchVoiceGender(agent.greeting, agent).replace(/^[\s*"“”]+|[\s"“”]+$/g, '');
+  const sentences = greeting.split(/(?<=[.!?।])\s+|\s*\n\s*/).filter(Boolean);
+  const at = sentences.findIndex((s) => DISCLOSES.test(s));
+  const start = sentences.slice(0, at + 1).join(' ');
+  const isEarly = at >= 0 && start.length <= DISCLOSE_WITHIN_CHARS;
+  const pieces: string[] = [];
+  for (const sentence of isEarly ? sentences.slice(at + 1) : sentences) {
+    const last = pieces.at(-1);
+    if (last && last.length + sentence.length < PIECE_CHARS) pieces[pieces.length - 1] = `${last} ${sentence}`;
+    else pieces.push(sentence);
+  }
+  return [isEarly ? start : PHRASES[agent.language].disclosure, ...pieces];
 }
 
 export interface TranscriptLine {
@@ -95,6 +114,8 @@ export class AiPhoneCall {
   private playbackEndsAt = 0;
   private counter = 0;
   private opening = true;
+  /** The name of the line that says that this is an automated call, once it was sent. */
+  private openingLine: string | undefined;
   private turn: AbortController | null = null;
   private idleMs = 0;
   private idlePrompts = 0;
@@ -151,7 +172,10 @@ export class AiPhoneCall {
     try {
       const lines = openingLines(this.options.agent);
       const audio = lines.map((text) => speakForPhone(text, this.options.agent, turn.signal));
-      for (const [i, text] of lines.entries()) await this.play(text, audio[i], turn);
+      for (const [i, text] of lines.entries()) {
+        await this.play(text, audio[i], turn);
+        this.openingLine ??= `say-${this.counter}`;
+      }
       this.endTurn(turn);
     } catch (err) {
       this.fail(turn, err, 'ai_error');
@@ -161,9 +185,9 @@ export class AiPhoneCall {
   private hear(samples: Float32Array): void {
     if (this.finishing) return;
     const playing = this.isPlaying;
-    // The opening must be heard in full: it says that this is an automated call.
+    // The first line must be heard in full: it says that this is an automated call.
     if (this.opening) {
-      if (playing || this.turn) return;
+      if (this.openingLine ? this.queued.some((q) => q.name === this.openingLine) : playing || this.turn) return;
       this.opening = false;
     }
     const { started, utterance } = this.detector.push(samples, playing);

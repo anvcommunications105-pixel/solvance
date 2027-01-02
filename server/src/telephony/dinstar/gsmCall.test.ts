@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
 import { AiLine } from '../../../../connector/ai-line.mjs';
 // @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
+import { echoGuard } from '../../../../connector/echo-guard.mjs';
+// @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
 import { decodeAlaw, decodeMulaw, encodeAlaw, encodeMulaw } from '../../../../connector/g711.mjs';
 // @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
 import { playout } from '../../../../connector/playout.mjs';
@@ -156,6 +158,42 @@ describe('sound for the phone line', () => {
     expect([last.samples[99], last.samples[100], last.markers]).toEqual([1000, 0, ['end']]);
     expect(queue.gaps()).toBe(1);
     expect(queue.isSpeaking()).toBe(false);
+  });
+});
+
+describe('echo guard', () => {
+  /** Loudness of speech: syllables of changing strength with short breaks. */
+  const speech = (seed: number) => (t: number) => (Math.sin(t * 0.9 + seed) + Math.sin(t * 0.37 + seed * 2) > -0.3 ? -20 + 6 * Math.sin(t * 0.53 + seed) : -55);
+  const agentVoice = speech(1);
+  const customer = speech(4);
+  const run = (phone: (t: number) => number, until = 700) => {
+    const guard = echoGuard();
+    const silenced: boolean[] = [];
+    for (let t = 0; t < until; t++) {
+      // The agent speaks for 8 seconds, listens for 3 seconds, and speaks again.
+      guard.sent(t * 20, t < 400 || t >= 550 ? agentVoice(t) : -60);
+      silenced.push(guard.isEcho(t * 20 + 4, phone(t)));
+    }
+    return { guard, share: (from: number, to: number) => silenced.slice(from, to).filter(Boolean).length / (to - from) };
+  };
+  const echoOf = (t: number, delay: number) => (t >= delay && (t - delay < 400 || t - delay >= 550) ? agentVoice(t - delay) - 3 : -60);
+
+  it('learns a late, loud echo and silences it, but not the customer', () => {
+    const { guard, share } = run((t) => Math.max(echoOf(t, 13), t >= 440 && t < 540 ? customer(t) : -60));
+    expect(guard.report()).toMatchObject({ delayMs: 260, strengthDb: -3 });
+    expect(share(560 + 13, 700)).toBeGreaterThan(0.95);
+    expect(share(440, 540)).toBe(0);
+  });
+
+  it('lets a customer through who speaks over the agent more loudly than the echo', () => {
+    const { share } = run((t) => Math.max(echoOf(t, 13), t >= 600 && t < 650 ? -6 : -60));
+    expect(share(600, 650)).toBeLessThan(0.1);
+  });
+
+  it('leaves a line without an echo alone', () => {
+    const { guard, share } = run((t) => (t % 300 > 150 ? customer(t) : -58));
+    expect(guard.report()).toBeNull();
+    expect(share(0, 700)).toBe(0);
   });
 });
 

@@ -303,5 +303,15 @@ describe('AI phone calls through Vobiz', () => {
     expect(openingLines(agent)).toHaveLength(2);
     expect(openingLines({ ...agent, greeting: 'Hello, I am an automated assistant.' })).toHaveLength(1);
     expect(openingLines({ ...agent, language: 'mr-IN', greeting: 'मी स्वयंचलित सहाय्यक आहे.' })).toHaveLength(1);
+    // A long pasted greeting: the customer can speak after the first line.
+    expect(openingLines({ ...agent, greeting: '* "Hello Sir! I am an AI assistant of ABC.\n\nWe have new offers. Is this a good time?"' })).toEqual([
+      'Hello Sir! I am an AI assistant of ABC.',
+      'We have new offers. Is this a good time?',
+    ]);
+    // Said too late in the greeting, so it comes first.
+    const late = openingLines({ ...agent, greeting: `${'We have many offers for you. '.repeat(40)}I am an automated assistant.` });
+    expect(late[0]).toContain('automated AI assistant');
+    expect(late.length).toBeGreaterThan(2);
+    expect(Math.max(...late.map((l) => l.length))).toBeLessThanOrEqual(600);
   });
 });

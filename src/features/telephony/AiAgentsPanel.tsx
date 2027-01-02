@@ -81,8 +81,6 @@ const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
   maxDurationMin: 5,
 };
 
-/** The customer hears the whole greeting before they can answer. */
-const GREETING_LIMIT_SEC = 15;
 const speakingSeconds = (text: string) => Math.round(text.trim().length / 14);
 
 export function AiAgentsPanel() {
@@ -376,10 +374,8 @@ export function AiAgentsPanel() {
                   onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
                   className="mt-1 w-full rounded-control border border-border bg-bg-surface p-2.5 text-sm text-text"
                 />
-                {key === 'greeting' && speakingSeconds(draft.greeting) > GREETING_LIMIT_SEC && (
-                  <span className="mt-1 block text-warning-fg">
-                    This takes about {speakingSeconds(draft.greeting)} seconds to say, and the customer cannot answer before it ends. Under {GREETING_LIMIT_SEC} seconds works best.
-                  </span>
+                {key === 'greeting' && draft.greeting.trim() && (
+                  <span className="mt-1 block font-normal">About {speakingSeconds(draft.greeting)} seconds. The customer can speak in between, and the agent then stops and listens.</span>
                 )}
               </label>
             ))}
