@@ -1,6 +1,9 @@
-/** Speech may start this long after its first sound arrived, so that a late piece does not tear a hole in it. */
-const RESERVE_SAMPLES = 1200;
-const RESERVE_LIMIT_MS = 300;
+/**
+ * This much speech must be there before it starts, so that a late piece does not tear a hole in it. Speech arrives
+ * much faster than it is spoken, so this hardly delays it.
+ */
+const RESERVE_SAMPLES = 4000;
+const RESERVE_LIMIT_MS = 600;
 
 /** The speech that waits to be played, at 8 kHz. */
 export function playout() {
@@ -8,6 +11,8 @@ export function playout() {
   let flowing = false;
   let waitingSince = 0;
   let gaps = 0;
+  let gapSince = 0;
+  let longestGapMs = 0;
 
   const isReady = (now) => {
     if (queue.length === 0) return false;
@@ -25,6 +30,7 @@ export function playout() {
     play: (samples) => samples.length > 0 && queue.push({ samples, at: 0 }),
     mark: (marker) => queue.push({ marker }),
     clear: () => {
+      gapSince = 0;
       queue = [];
       flowing = false;
       waitingSince = 0;
@@ -32,12 +38,15 @@ export function playout() {
     isSpeaking: () => flowing,
     /** How often the speech ran out in the middle of a sentence. */
     gaps: () => gaps,
+    longestGapMs: () => Math.round(longestGapMs),
     /** The next piece to send, or `samples: null` for silence, and the markers that were reached. */
     next: (count, now) => {
       const markers = [];
       flowing ||= isReady(now);
       if (!flowing) return { samples: null, markers };
       waitingSince = 0;
+      if (gapSince) longestGapMs = Math.max(longestGapMs, now - gapSince);
+      gapSince = 0;
       const samples = new Int16Array(count);
       let at = 0;
       let complete = false;
@@ -59,7 +68,10 @@ export function playout() {
       }
       if (queue.length === 0) {
         flowing = false;
-        if (!complete) gaps += 1;
+        if (!complete) {
+          gaps += 1;
+          gapSince = now;
+        }
       }
       return { samples, markers };
     },

@@ -142,7 +142,7 @@ describe('AI phone calls through Vobiz', () => {
     expect(placeCall.mock.calls[0][0]).toMatchObject({ from: '+918012345678', to: PHONE, timeLimitSec: 360 });
     expect(xml).toContain('<Stream bidirectional="true"');
     expect(xml).not.toContain('<Record');
-    await until(() => expect(said(call)).toEqual(['assistant: Hello, this is a call from an automated AI assistant.', 'assistant: Am I speaking to Ravi?']));
+    await until(() => expect(said(call)).toEqual(['assistant: Hello, this is an AI assistant speaking.', 'assistant: Am I speaking to Ravi?']));
     expect(telephonyStore.calls[0]).toMatchObject({ status: 'in-progress', aiCall: true, legType: 'outbound_ai' });
     await until(() => expect(phone.received.filter((m) => m.event === 'checkpoint')).toHaveLength(2));
     const audio = phone.received.find((m) => m.event === 'playAudio');
@@ -310,7 +310,7 @@ describe('AI phone calls through Vobiz', () => {
     ]);
     // Said too late in the greeting, so it comes first.
     const late = openingLines({ ...agent, greeting: `${'We have many offers for you. '.repeat(40)}I am an automated assistant.` });
-    expect(late[0]).toContain('automated AI assistant');
+    expect(late[0]).toContain('AI assistant');
     expect(late.length).toBeGreaterThan(2);
     expect(Math.max(...late.map((l) => l.length))).toBeLessThanOrEqual(600);
   });

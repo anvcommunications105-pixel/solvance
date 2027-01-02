@@ -19,6 +19,7 @@
     "db:seed:fresh": "tsx scripts/db-seed-fresh.ts",
     "db:seed:portfolio": "tsx scripts/seed-portfolio.ts",
     "db:seed:fieldwork": "tsx scripts/seed-field-work.ts",
+    "build:connector": "tsx scripts/build-connector.ts",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },

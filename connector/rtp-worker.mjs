@@ -98,6 +98,7 @@ parentPort.on('message', (message) => {
         ...stats,
         latestMs: Math.round(stats.latestMs),
         gaps: queue.gaps(),
+        longestGapMs: queue.longestGapMs(),
         customerDb: level(levels.customer, 0.95),
         noiseDb: level(levels.customer, 0.2),
         echo: guard.report(),

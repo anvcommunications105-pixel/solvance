@@ -1,4 +1,5 @@
 /** Takes call orders from Solvance, places them through the gateway, and carries the sound between the two. */
+import { AiPhoneCall, isSarvamConfigured } from './ai-agent.mjs';
 import { halveRate } from './sip-phone.mjs';
 
 const samplesOf = (base64) => {
@@ -11,27 +12,59 @@ const base64Of = (samples) => {
   return bytes.toString('base64');
 };
 
-/** Connects the sound of an answered call to the AI agent. Returns a function that closes the connection. */
-function connectAudio(url, call, onClose) {
-  const socket = new WebSocket(url);
+const START = { event: 'start', start: { streamId: 'gsm', mediaFormat: { encoding: 'audio/x-l16', sampleRate: 8000 } } };
+
+/** Joins the sound of a call to an AI agent, which gets `tell` messages. Returns what handles the agent's messages. */
+function joinSound(call, tell) {
   const toPhoneRate = halveRate();
-  const send = (message) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
-  call.on.audio = (samples) => send({ event: 'media', media: { payload: base64Of(samples) } });
-  call.on.marker = (name) => send({ event: 'playedStream', name });
-  socket.onopen = () => send({ event: 'start', start: { streamId: 'gsm', mediaFormat: { encoding: 'audio/x-l16', sampleRate: 8000 } } });
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
+  call.on.audio = (samples) => tell({ event: 'media', media: { payload: base64Of(samples) } });
+  call.on.marker = (name) => tell({ event: 'playedStream', name });
+  return (message) => {
     if (message.event === 'playAudio') call.play(toPhoneRate(samplesOf(message.media.payload)));
     else if (message.event === 'checkpoint') call.mark(message.name);
     else if (message.event === 'clearAudio') {
       call.cutShort = (call.cutShort ?? 0) + 1;
       call.clear();
     }
-    else if (message.event === 'stop') call.hangup();
+    // A moment later, so that the agent can still say why it ends the call.
+    else if (message.event === 'stop') setImmediate(() => call.hangup());
   };
+}
+
+/** The agent runs on the Solvance server. Returns a function that closes the connection. */
+function connectServerAgent(url, call, onClose) {
+  const socket = new WebSocket(url);
+  const send = (message) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+  const onMessage = joinSound(call, send);
+  socket.onopen = () => send(START);
+  socket.onmessage = ({ data }) => onMessage(JSON.parse(data));
   socket.onclose = onClose;
   socket.onerror = () => undefined;
   return () => socket.close();
+}
+
+/**
+ * The agent runs here and talks to Sarvam directly. The Solvance server is far away, and each answer would have to
+ * travel there and back several times. Solvance gets the text. Returns a function that ends the conversation.
+ */
+function startLocalAgent({ agent, customerName }, call, onText) {
+  let endReason;
+  const conversation = new AiPhoneCall({ agent, customerName, onFinished: (reason) => (endReason = reason) });
+  conversation.connect(joinSound(call, (message) => conversation.handle(message)));
+  let known = '';
+  const tellText = () => {
+    const text = JSON.stringify(conversation.transcript);
+    if (text !== known) onText(conversation.transcript);
+    known = text;
+  };
+  const timer = setInterval(tellText, 300);
+  conversation.handle(START);
+  return () => {
+    clearInterval(timer);
+    conversation.close();
+    tellText();
+    return endReason;
+  };
 }
 
 export class AiLine {
@@ -49,7 +82,7 @@ export class AiLine {
     const watchdog = setInterval(() => {
       if (Date.now() - heardAt > 60_000) socket.close();
     }, 15_000);
-    socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', key: this.key }));
+    socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', key: this.key, ai: isSarvamConfigured() }));
     socket.onmessage = ({ data }) => {
       heardAt = Date.now();
       const message = JSON.parse(data);
@@ -80,7 +113,7 @@ export class AiLine {
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
-  async place({ id, to, token, maxSec }) {
+  async place({ id, to, token, maxSec, ai }) {
     if (this.calls.size > 0) return this.report({ type: 'ended', id, answered: false, code: 486, reason: 'Another call is running' });
     let closeAudio = () => undefined;
     let limit;
@@ -89,19 +122,22 @@ export class AiLine {
       ringing: () => this.report({ type: 'ringing', id }),
       answered: () => {
         this.say('The call was answered');
-        closeAudio = connectAudio(`${this.base}/ai-media?token=${encodeURIComponent(token)}`, call, () => call.hangup());
+        if (ai) {
+          this.report({ type: 'answered', id });
+          closeAudio = startLocalAgent(ai, call, (lines) => this.report({ type: 'transcript', id, lines }));
+        } else closeAudio = connectServerAgent(`${this.base}/ai-media?token=${encodeURIComponent(token)}`, call, () => call.hangup());
       },
       ended: ({ code, reason, answered }) => {
         clearTimeout(limit);
         this.calls.delete(id);
-        closeAudio();
+        const endReason = closeAudio();
         this.say(`The call ended: ${reason} (${code})`);
-        this.report({ type: 'ended', id, answered, code, reason });
+        this.report({ type: 'ended', id, answered, code, reason, ...(endReason ? { endReason } : {}) });
       },
     };
     on.stats = (s) =>
       this.say(
-        `Sound report: ${s.gaps} gaps in the speech, packets at most ${s.latestMs} ms late, ${s.lost} of ${s.received + s.lost} packets lost from the phone, ` +
+        `Sound report: ${s.gaps} gaps in the speech (longest ${s.longestGapMs} ms), packets at most ${s.latestMs} ms late, ${s.lost} of ${s.received + s.lost} packets lost from the phone, ` +
           `agent cut short ${call?.cutShort ?? 0} times, customer ${s.customerDb} dB, noise ${s.noiseDb} dB, ` +
           (s.echo
             ? `echo after ${s.echo.delayMs} ms at ${s.echo.strengthDb} dB (${s.echo.likeness}% sure), ${s.echo.silenced} pieces silenced`

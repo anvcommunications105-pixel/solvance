@@ -1,6 +1,7 @@
 // @vitest-environment node
 import dgram from 'dgram';
 import express from 'express';
+import { readFileSync } from 'fs';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import { decodeAlaw, decodeMulaw, encodeAlaw, encodeMulaw } from '../../../../co
 import { playout } from '../../../../connector/playout.mjs';
 // @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
 import { halveRate, parseSip, SipPhone } from '../../../../connector/sip-phone.mjs';
+import { AGENT_BUNDLE, bundleAgent } from '../../../../scripts/build-connector';
 import type { User } from '../../types';
 import { AiCalls } from '../aiAgents/calls';
 import { AiVoiceAgent, aiAgentStore } from '../aiAgents/store';
@@ -146,17 +148,18 @@ describe('sound for the phone line', () => {
     const piece = (n: number) => new Int16Array(n).fill(1000);
     queue.play(piece(160));
     expect(queue.next(160, 1).samples).toBeNull();
-    queue.play(piece(1100));
-    for (let i = 0; i < 7; i++) expect(queue.next(160, 21 + i * 20).samples[0]).toBe(1000);
+    queue.play(piece(3900));
+    for (let i = 0; i < 25; i++) expect(queue.next(160, 21 + i * 20).samples[0]).toBe(1000);
     // The rest is late: a hole, then a new reserve. A short last piece plays as soon as its end is known.
-    queue.next(160, 161);
+    queue.next(160, 521);
     expect(queue.gaps()).toBe(1);
     queue.play(piece(100));
-    expect(queue.next(160, 181).samples).toBeNull();
+    expect(queue.next(160, 541).samples).toBeNull();
     queue.mark('end');
-    const last = queue.next(160, 201);
+    const last = queue.next(160, 561);
     expect([last.samples[99], last.samples[100], last.markers]).toEqual([1000, 0, ['end']]);
     expect(queue.gaps()).toBe(1);
+    expect(queue.longestGapMs()).toBe(40);
     expect(queue.isSpeaking()).toBe(false);
   });
 });
@@ -267,7 +270,14 @@ describe('AI call over the GSM gateway', () => {
     vi.unstubAllEnvs();
   });
 
-  it('calls, talks in both directions and hangs up, without using Vobiz', async () => {
+  it.each([['on the office computer', true], ['on the server', false]])('calls, talks in both directions and hangs up, with the AI %s', async (_where, local) => {
+    if (!local) {
+      vi.stubEnv('SARVAM_API_KEY', '');
+      line.socket.close();
+      await wait(() => calls.gsmState(superAdmin)?.blocker !== null);
+      await wait(() => calls.gsmState(superAdmin)?.blocker === null, 9000);
+      vi.stubEnv('SARVAM_API_KEY', 'test-key');
+    }
     const record = await start();
     expect(record).toMatchObject({ line: 'gsm', status: 'dialing' });
     await wait(() => record.status === 'talking');
@@ -284,7 +294,13 @@ describe('AI call over the GSM gateway', () => {
     await wait(() => record.summary === 'Short call.');
     expect(vobiz.placeCall).not.toHaveBeenCalled();
     expect(vobiz.hangup).not.toHaveBeenCalled();
-  }, 20_000);
+  }, 30_000);
+
+  it('has the current AI conversation in the connector', async () => {
+    // If this fails, run: npm run build:connector
+    const clean = (text: string) => text.replace(/\r\n/g, '\n');
+    expect(clean(readFileSync(AGENT_BUNDLE, 'utf8')) === clean(await bundleAgent(false))).toBe(true);
+  });
 
   it('ends when the customer hangs up', async () => {
     const record = await start();

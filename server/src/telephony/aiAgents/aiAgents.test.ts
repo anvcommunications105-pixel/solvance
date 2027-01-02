@@ -197,7 +197,7 @@ describe('AI voice agent configuration', () => {
 
     expect((await talk('admin1', id, {})).events).toEqual([
       // This greeting does not say that it is automated, so that comes first, as in a real call.
-      { type: 'reply', text: 'नमस्कार, हा एका स्वयंचलित एआय सहाय्यकाचा कॉल आहे.', audio: 'mp3:नमस्कार, हा एका स्वयंचलित एआय सहाय्यकाचा कॉल आहे.' },
+      { type: 'reply', text: 'नमस्कार, मी AI assistant बोलतेय.', audio: 'mp3:नमस्कार, मी AI assistant बोलतेय.' },
       { type: 'reply', text: 'Namaskar', audio: 'mp3:Namaskar' },
       { type: 'done' },
     ]);

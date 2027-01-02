@@ -38,6 +38,7 @@ interface LiveCall {
   phoneCall?: TelephonyCallRecord;
   /** The gateway of a call over an own SIM. */
   gatewayId?: string;
+  customerName: string;
   endReason?: string;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -61,7 +62,15 @@ export class AiCalls {
     private readonly io: Pick<SocketIOServer, 'emit'>,
     private readonly gsm?: GsmLine,
   ) {
-    if (gsm) gsm.onEnded = (id, end) => this.gsmEnded(id, end);
+    if (!gsm) return;
+    gsm.onEnded = (id, end) => this.gsmEnded(id, end);
+    gsm.onAnswered = (id) => {
+      if (this.live?.record.id === id) this.markAnswered(this.live);
+    };
+    gsm.onTranscript = (id, lines) => {
+      const live = this.live;
+      if (live?.record.id === id) live.record.transcript.splice(0, live.record.transcript.length, ...lines);
+    };
   }
 
   /** Calls over an own SIM are in test, so only the Super Admin has them. `null` means that there is no gateway. */
@@ -164,6 +173,7 @@ export class AiCalls {
       token: crypto.randomBytes(32).toString('hex'),
       conversation,
       gatewayId: gsm?.gatewayId,
+      customerName: account?.customerName || '',
       timer: setTimeout(() => void this.end(record.id, 'no_answer'), ANSWER_LIMIT_MS),
     };
     this.live = live;
@@ -238,21 +248,21 @@ export class AiCalls {
     return record;
   }
 
-  private orderGsmCall({ record, gatewayId = '', to, token, agent }: LiveCall): void {
+  private orderGsmCall({ record, gatewayId = '', to, token, agent, customerName }: LiveCall): void {
     // Indian networks take the ten digits of a national number. Others need the country code.
     const digits = to.startsWith('+91') ? to.slice(3) : `00${to.slice(1)}`;
-    const sent = this.gsm?.call(gatewayId, { id: record.id, to: digits, token, maxSec: agent.maxDurationMin * 60 + 60 });
+    const sent = this.gsm?.call(gatewayId, { id: record.id, to: digits, token, maxSec: agent.maxDurationMin * 60 + 60, ...(this.gsm.runsAi(gatewayId) ? { ai: { agent, customerName } } : {}) });
     if (!sent) throw new Error('The connection to the office computer was lost. Try again.');
     record.callUuid = `gsm-${record.id}`;
   }
 
   /** The connector reports that a call over the gateway is over. */
-  private gsmEnded(id: string, { answered, code, reason }: GsmCallEnd): void {
+  private gsmEnded(id: string, { answered, code, reason, endReason }: GsmCallEnd): void {
     const live = this.live;
     if (live?.record.id !== id) return;
     // 480, 486, 487, 603: not reachable, busy, rang out, refused.
     const notReached = [480, 486, 487, 603].includes(code);
-    if (live.record.answeredAt) this.finish(live, 'customer_hung_up');
+    if (live.record.answeredAt) this.finish(live, endReason ?? 'customer_hung_up');
     else if (answered) this.finish(live, code === 200 && reason === 'Ended' ? 'audio_not_connected' : 'no_answer');
     else this.finish(live, notReached ? 'no_answer' : `The gateway could not place the call: ${reason} (${code}).`);
   }

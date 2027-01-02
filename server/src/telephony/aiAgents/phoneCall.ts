@@ -15,19 +15,19 @@ const PLAYBACK_GRACE_MS = 2500;
 
 const PHRASES: Record<AiVoiceAgent['language'], Record<'disclosure' | 'idle' | 'sorry' | 'bye', string>> = {
   'mr-IN': {
-    disclosure: 'नमस्कार, हा एका स्वयंचलित एआय सहाय्यकाचा कॉल आहे.',
-    idle: 'तुम्ही ऐकत आहात का?',
-    sorry: 'माफ करा, मला नीट ऐकू आले नाही. कृपया पुन्हा सांगा.',
-    bye: 'धन्यवाद. नमस्कार.',
+    disclosure: 'नमस्कार, मी AI assistant बोलतेय.',
+    idle: 'हॅलो, ऐकताय ना?',
+    sorry: 'सॉरी, आवाज नीट आला नाही. परत सांगता का?',
+    bye: 'बरं, वेळ दिलात, thank you. नमस्कार.',
   },
   'hi-IN': {
-    disclosure: 'नमस्ते, यह एक स्वचालित एआई सहायक का कॉल है।',
-    idle: 'क्या आप सुन रहे हैं?',
-    sorry: 'माफ़ कीजिए, मुझे ठीक से सुनाई नहीं दिया। कृपया फिर से बताइए।',
-    bye: 'धन्यवाद। नमस्ते।',
+    disclosure: 'नमस्ते, मैं AI assistant बोल रही हूँ.',
+    idle: 'हैलो, सुन रहे हैं ना?',
+    sorry: 'सॉरी, आवाज़ ठीक से नहीं आई. फिर से बताएँगे?',
+    bye: 'ठीक है, time दिया आपने, thank you. नमस्ते.',
   },
   'en-IN': {
-    disclosure: 'Hello, this is a call from an automated AI assistant.',
+    disclosure: 'Hello, this is an AI assistant speaking.',
     idle: 'Are you still there?',
     sorry: 'Sorry, I could not hear that. Please say it again.',
     bye: 'Thank you. Goodbye.',
@@ -57,7 +57,7 @@ export function openingLines(agent: AiVoiceAgent): string[] {
     if (last && last.length + sentence.length < PIECE_CHARS) pieces[pieces.length - 1] = `${last} ${sentence}`;
     else pieces.push(sentence);
   }
-  return [isEarly ? start : PHRASES[agent.language].disclosure, ...pieces];
+  return [isEarly ? start : matchVoiceGender(PHRASES[agent.language].disclosure, agent), ...pieces];
 }
 
 export interface TranscriptLine {
