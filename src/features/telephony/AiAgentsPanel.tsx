@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
+import { announceAgentChange, useCallableAgents } from './AgentSelect';
+import { READY_AGENTS, purposeLabel, readyAgentConfig } from './agentTemplates';
 import { AiVoiceChecks } from './AiVoiceChecks';
 import { AiCallHistory, AiDialer } from './CallWithAi';
 import { TalkToAgent } from './TalkToAgent';
@@ -28,17 +30,15 @@ interface AgentConfig {
 }
 interface Agent extends AgentConfig {
   id: string;
-  status: 'draft' | 'published';
+  status: 'draft' | 'published' | 'inactive';
   updatedAt: string;
   updatedBy: string;
 }
 interface AgentsResponse {
   agents: Agent[];
   agencies: { id: string; name: string }[];
-  publishBlocker: string;
+  simNotice: string;
   voiceReady: boolean;
-  /** The Vobiz number that customers see, if the user may place calls. */
-  callerId: string | null;
   voices: { id: string; label: string; language: Language; gender: 'female' | 'male' }[];
 }
 
@@ -49,6 +49,8 @@ const SAMPLE_TEXT: Record<Language, string> = {
 };
 
 const LANGUAGES: Record<Language, string> = { 'mr-IN': 'Marathi', 'hi-IN': 'Hindi', 'en-IN': 'English' };
+
+const STATUS_LABELS: Record<Agent['status'], string> = { draft: 'Draft', published: 'Published', inactive: 'Inactive' };
 
 const TEXT_FIELDS: [keyof AgentConfig, string, number][] = [
   ['objective', 'Conversation objective', 2],
@@ -86,7 +88,9 @@ export function AiAgentsPanel() {
   const [draft, setDraft] = useState<(AgentConfig & { id?: string }) | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [talking, setTalking] = useState<Agent | null>(null);
-  const [callingAgentId, setCallingAgentId] = useState('');
+  const callable = useCallableAgents();
+  const form = useRef<HTMLFormElement | null>(null);
+  const [changingStatus, setChangingStatus] = useState('');
   const [callChanges, setCallChanges] = useState(0);
   const onCallChange = useCallback(() => setCallChanges((n) => n + 1), []);
   const dialer = useRef<HTMLDivElement | null>(null);
@@ -104,6 +108,16 @@ export function AiAgentsPanel() {
   }, []);
   useEffect(() => void load(), [load]);
 
+  const draftKey = draft && (draft.id ?? 'new');
+  useEffect(() => {
+    if (draftKey) form.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [draftKey]);
+
+  const reloadAll = async () => {
+    announceAgentChange();
+    await load();
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
@@ -111,8 +125,8 @@ export function AiAgentsPanel() {
     try {
       await apiFetch(id ? `/ai-agents/${id}` : '/ai-agents', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
       setDraft(null);
-      addToast({ title: 'AI agent saved as draft', variant: 'success' });
-      await load();
+      addToast({ title: id ? 'AI agent saved' : 'AI agent saved as draft. Publish it to make calls.', variant: 'success' });
+      await reloadAll();
     } catch (err) {
       addToast({ title: 'AI agent not saved', description: (err as Error).message, variant: 'error' });
     }
@@ -122,12 +136,38 @@ export function AiAgentsPanel() {
     if (!deleting) return;
     try {
       await apiFetch(`/ai-agents/${deleting.id}`, { method: 'DELETE' });
-      await load();
+      await reloadAll();
     } catch (err) {
       addToast({ title: 'AI agent not deleted', description: (err as Error).message, variant: 'error' });
     } finally {
       setDeleting(null);
     }
+  };
+
+  const changeStatus = async (agent: Agent) => {
+    const action = agent.status === 'published' ? 'deactivate' : 'publish';
+    setChangingStatus(agent.id);
+    try {
+      await apiFetch(`/ai-agents/${agent.id}/${action}`, { method: 'POST' });
+      await reloadAll();
+    } catch (err) {
+      addToast({ title: 'AI agent not changed', description: (err as Error).message, variant: 'error' });
+    } finally {
+      setChangingStatus('');
+    }
+  };
+
+  const copy = (agent: Agent) => {
+    const { id: _id, ...settings } = agent;
+    setDraft({ ...settings, name: `${agent.name} copy` });
+  };
+
+  const agencyName = (id: string) => data?.agencies.find((a) => a.id === id)?.name ?? '';
+  /** The greeting of a ready-made agent names the agency. */
+  const changeAgency = (agencyId: string) => {
+    if (!draft) return;
+    const old = agencyName(draft.agencyId);
+    setDraft({ ...draft, agencyId, greeting: old ? draft.greeting.split(old).join(agencyName(agencyId)) : draft.greeting });
   };
 
   const voicesFor = (language: Language) => data?.voices.filter((v) => v.language === language) ?? [];
@@ -170,11 +210,7 @@ export function AiAgentsPanel() {
       {data && (
         <div ref={dialer} className="scroll-mt-20 space-y-6">
           <AiDialer
-            agents={data.agents}
-            agentId={callingAgentId}
-            onAgentChange={setCallingAgentId}
-            voiceReady={data.voiceReady}
-            callerId={data.callerId}
+            callable={callable}
             onCallChange={onCallChange}
           />
           <AiCallHistory refreshKey={callChanges} />
@@ -183,7 +219,7 @@ export function AiAgentsPanel() {
       {data && (
         <Card className="border-warning/40 bg-warning-soft p-4 text-xs text-warning-fg">
           <p className="font-semibold">AI calls go through Vobiz. AI agents cannot use your SIM device yet</p>
-          <p className="mt-1">{data.publishBlocker}</p>
+          <p className="mt-1">{data.simNotice}</p>
           {!data.voiceReady && (
             <p className="mt-1 font-semibold">To use the AI voice, add SARVAM_API_KEY in Render, under Environment.</p>
           )}
@@ -210,21 +246,24 @@ export function AiAgentsPanel() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge>{a.status === 'draft' ? 'Draft' : 'Published'}</Badge>
+                <Badge variant={a.status === 'published' ? 'success' : 'neutral'}>{STATUS_LABELS[a.status]}</Badge>
                 <Button size="sm" disabled={!data.voiceReady} onClick={() => setTalking(a)}>
                   Talk
                 </Button>
-                <Button size="sm" disabled={!data.voiceReady} onClick={() => {
-                  setCallingAgentId(a.id);
+                <Button size="sm" disabled={!data.voiceReady || a.status !== 'published'} title={a.status === 'published' ? undefined : 'Publish this agent first'} onClick={() => {
+                  callable.setAgentId(a.id);
                   dialer.current?.scrollIntoView({ behavior: 'smooth' });
                 }}>
                   Call with AI
                 </Button>
-                <Button size="sm" variant="outline" disabled title={data.publishBlocker}>
-                  Publish
+                <Button size="sm" variant="outline" disabled={changingStatus === a.id} onClick={() => void changeStatus(a)}>
+                  {a.status === 'published' ? 'Deactivate' : 'Publish'}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setDraft(a)}>
                   Edit
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => copy(a)}>
+                  Copy
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setDeleting(a)}>
                   Delete
@@ -241,12 +280,33 @@ export function AiAgentsPanel() {
 
       {draft && (
         <Card className="p-4">
-          <form onSubmit={(e) => void save(e)} className="space-y-4">
+          <form ref={form} onSubmit={(e) => void save(e)} className="scroll-mt-24 space-y-4">
             <h2 className="text-sm font-bold text-text">{draft.id ? 'Edit agent' : 'Create agent'}</h2>
+            {!draft.id && (
+              <div className="space-y-2">
+                <p className="text-xs text-text-muted">Start with a ready-made agent, then change anything you like. Or fill in the form yourself.</p>
+                <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                  {READY_AGENTS.map((ready) => (
+                    <button
+                      key={ready.name}
+                      type="button"
+                      onClick={() => setDraft({ ...DEFAULTS, agencyId: draft.agencyId, ...readyAgentConfig(ready, agencyName(draft.agencyId)) })}
+                      className="min-h-[64px] rounded-control border border-border bg-bg p-3 text-left hover:border-primary"
+                    >
+                      <span className="block text-sm font-semibold text-text">{ready.name}</span>
+                      <span className="block text-xs text-text-muted">
+                        {LANGUAGES[ready.language]}, {ready.voiceGender}
+                      </span>
+                      <span className="block text-xs text-primary">{purposeLabel(ready)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <FloatingInput label="Agent name" required minLength={2} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
               {!draft.id && data && data.agencies.length > 1 && (
-                <select aria-label="Agency" value={draft.agencyId} onChange={(e) => setDraft({ ...draft, agencyId: e.target.value })} className={selectClass}>
+                <select aria-label="Agency" value={draft.agencyId} onChange={(e) => changeAgency(e.target.value)} className={selectClass}>
                   {data.agencies.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
@@ -298,12 +358,13 @@ export function AiAgentsPanel() {
             ))}
             <FloatingInput
               label="Call outcomes, separated by commas"
+              key={draft.outcomes.join()}
               defaultValue={draft.outcomes.join(', ')}
               onBlur={(e) => setDraft({ ...draft, outcomes: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
             />
             <div className="flex gap-2">
               <Button type="submit" size="sm">
-                Save draft
+                {draft.id ? 'Save' : 'Save draft'}
               </Button>
               <Button size="sm" variant="outline" onClick={() => setDraft(null)}>
                 Cancel

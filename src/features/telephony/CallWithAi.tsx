@@ -4,6 +4,7 @@ import { Badge, Button, Card, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUsbIvrStore } from '@/store/useUsbIvrStore';
+import { AgentSelect, useCallableAgents } from './AgentSelect';
 
 interface AiCall {
   id: string;
@@ -137,18 +138,10 @@ export function useAiCall(onCallChange?: () => void) {
 
 /** Places an AI call and follows it live. */
 export function AiDialer({
-  agents,
-  agentId,
-  onAgentChange,
-  voiceReady,
-  callerId,
+  callable,
   onCallChange,
 }: {
-  agents: { id: string; name: string; maxDurationMin: number }[];
-  agentId: string;
-  onAgentChange: (id: string) => void;
-  voiceReady: boolean;
-  callerId: string | null;
+  callable: ReturnType<typeof useCallableAgents>;
   /** Called when a call starts, ends or gets its summary. */
   onCallChange: () => void;
 }) {
@@ -157,7 +150,7 @@ export function AiDialer({
   const { call, active, busy, error, run, start, end } = useAiCall(onCallChange);
   const usbSelected = useUsbIvrStore((st) => st.provider === 'usb_ivr');
   const selectProvider = useUsbIvrStore((st) => st.selectProvider);
-  const agent = agents.find((x) => x.id === agentId) ?? agents[0];
+  const { setup, error: setupError, agentId, setAgentId } = callable;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
@@ -166,29 +159,26 @@ export function AiDialer({
           <h2 className="text-sm font-bold text-text">AI dialer</h2>
           <p className="text-xs text-text-muted">A real call through Vobiz. It uses Vobiz balance and Sarvam credit.</p>
         </div>
-        {!agent ? (
-          <p className="text-xs text-text-muted">Create an AI agent below to start calling.</p>
+        {!setup ? (
+          <p role={setupError ? 'alert' : undefined} className="text-xs text-text-muted">
+            {setupError ?? 'Loading AI agents'}
+          </p>
         ) : (
           <form
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void start(agent.id, phone, consent);
+              if (agentId) void start(agentId, phone, consent);
             }}
           >
-            <select
-              aria-label="AI agent"
-              value={agent.id}
+            <AgentSelect
+              agents={setup.agents}
+              value={agentId}
               disabled={active}
-              onChange={(e) => onAgentChange(e.target.value)}
+              onChange={setAgentId}
               className="min-h-[48px] w-full rounded-control border border-border bg-bg-surface px-3 text-sm"
-            >
-              {agents.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}, up to {x.maxDurationMin} min
-                </option>
-              ))}
-            </select>
+            />
+            {setup.agents.length === 0 && <p className="text-xs text-text-muted">Publish an AI agent below to start calling.</p>}
             <FloatingInput label="Phone number" type="tel" required disabled={active} value={phone} onChange={(e) => setPhone(e.target.value)} />
             <div className="grid grid-cols-3 gap-2">
               {KEYS.map((k) => (
@@ -201,7 +191,7 @@ export function AiDialer({
               </Button>
             </div>
             <p className="text-xs text-text-muted">
-              {callerId ? `The customer sees ${callerId}.` : 'No Vobiz number is assigned to you. Ask your Super Admin.'}
+              {setup.callerId ? `The customer sees ${setup.callerId}.` : 'No Vobiz number is assigned to you. Ask your Super Admin.'}
             </p>
             <label className="flex items-start gap-2 text-xs text-text">
               <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -223,9 +213,9 @@ export function AiDialer({
               <Button
                 type="submit"
                 className="w-full"
-                disabled={busy || usbSelected || !voiceReady || !consent || !phone.trim() || !callerId}
+                disabled={busy || usbSelected || !agentId || !setup.voiceReady || !consent || !phone.trim() || !setup.callerId}
               >
-                <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call now'}
+                <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call with AI'}
               </Button>
             )}
             {error && (

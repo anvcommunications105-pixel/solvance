@@ -1,17 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Bot, Phone, PhoneOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Primitives';
+import { AgentSelect, useCallableAgents } from '@/features/telephony/AgentSelect';
 import { CallDetails, STATUS, useAiCall } from '@/features/telephony/CallWithAi';
-import { apiFetch } from '@/services/api';
 import { normalizePhoneToE164 } from '@/store/useTelephonyStore';
 import { DialKeypad, DialNumberInput } from './DialPad';
-
-interface AiSetup {
-  agents: { id: string; name: string; maxDurationMin: number }[];
-  voiceReady: boolean;
-  callerId: string | null;
-}
 
 function talkingFor(answeredAt: string): string {
   const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(answeredAt)) / 1000));
@@ -20,18 +14,10 @@ function talkingFor(answeredAt: string): string {
 
 /** The softphone tab where an AI agent makes the call. It shares the number field with the normal dialer. */
 export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: string; onPhoneChange: (phone: string) => void; large: boolean }) {
-  const [setup, setSetup] = useState<AiSetup | null>(null);
-  const [setupError, setSetupError] = useState<string | null>(null);
-  const [agentId, setAgentId] = useState('');
+  const { setup, error: setupError, agentId, setAgentId } = useCallableAgents();
   /** The number that agreed to an automated call. Another number needs its own agreement. */
   const [consentFor, setConsentFor] = useState('');
   const { call, active, busy, error, start, end, clear } = useAiCall();
-
-  useEffect(() => {
-    apiFetch<AiSetup>('/ai-agents')
-      .then(setSetup)
-      .catch((err) => setSetupError(err instanceof Error ? err.message : 'Could not load the AI agents'));
-  }, []);
 
   const errorNote = (error || setupError) && (
     <p role="alert" className="rounded-xl bg-danger-soft p-2.5 text-[11px] font-medium text-danger-fg">
@@ -73,19 +59,6 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
 
   if (!setup) return errorNote || <p className="text-xs text-text-muted">Loading AI agents</p>;
 
-  const agent = setup.agents.find((a) => a.id === agentId) ?? setup.agents[0];
-  if (!agent) {
-    return (
-      <p className="text-xs text-text-muted">
-        There is no AI agent yet.{' '}
-        <Link to="/ai-voice-agent" className="font-semibold text-primary underline">
-          Create one
-        </Link>{' '}
-        to start calling.
-      </p>
-    );
-  }
-
   const number = normalizePhoneToE164(phone);
   const consent = number !== null && consentFor === number;
   const blocker = !setup.voiceReady
@@ -99,24 +72,27 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
       className="flex flex-1 flex-col justify-between gap-3.5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (number && consent) void start(agent.id, number, true);
+        if (agentId && number && consent) void start(agentId, number, true);
       }}
     >
       <div className="space-y-3.5">
         <label className="block text-[11px] font-semibold text-text-muted">
           AI agent
-          <select
-            value={agent.id}
-            onChange={(e) => setAgentId(e.target.value)}
+          <AgentSelect
+            agents={setup.agents}
+            value={agentId}
+            onChange={setAgentId}
             className="mt-1.5 min-h-[40px] w-full rounded-xl border border-border bg-bg-muted px-3 text-xs font-medium text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-          >
-            {setup.agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}, up to {a.maxDurationMin} min
-              </option>
-            ))}
-          </select>
+          />
         </label>
+        {setup.agents.length === 0 && (
+          <p className="text-[11px] text-text-muted">
+            <Link to="/ai-voice-agent" className="font-semibold text-primary underline">
+              Publish an AI agent
+            </Link>{' '}
+            to start calling.
+          </p>
+        )}
         <DialNumberInput value={phone} onChange={onPhoneChange} />
         <DialKeypad large={large} onDigit={(digit) => onPhoneChange(`${phone}${digit}`)} />
       </div>
@@ -129,7 +105,7 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
         <Button
           type="submit"
           className="min-h-[46px] w-full rounded-xl text-sm font-semibold shadow-sm"
-          disabled={busy || Boolean(blocker) || !consent}
+          disabled={busy || Boolean(blocker) || !agentId || !consent}
         >
           <Phone className="h-4 w-4" /> {busy ? 'Calling' : 'Call with AI'}
         </Button>

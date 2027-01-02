@@ -9,12 +9,13 @@ import { JWT_SECRET } from '../../middleware/auth';
 import type { Role, User } from '../../types';
 import type { AiCalls } from './calls';
 import { createAiAgentsRouter } from './routes';
-import { aiAgentStore } from './store';
+import { aiAgentStore, type AiVoiceAgent } from './store';
 
 const body = { name: 'Asha', language: 'mr-IN', voiceGender: 'female', greeting: 'Namaskar' };
 
 describe('AI voice agent configuration', () => {
   let server: http.Server;
+  const startCall = vi.fn(async (_agent: AiVoiceAgent) => ({ id: 'aic-1' }));
   const api = async (id: string, method: string, path = '', data?: unknown) => {
     const u = mockDb.users.find((x) => x.id === id)!;
     const token = jwt.sign({ sub: u.id, role: u.role, name: u.name, email: u.email, agencyId: u.agencyId }, JWT_SECRET);
@@ -36,9 +37,10 @@ describe('AI voice agent configuration', () => {
       ({ id, role, agencyId, name: id, email: `${id}@test.com`, active: true, team: '' }) as User;
     mockDb.users = [make('admin1', 'Agency Admin', 'ag-1'), make('admin2', 'Agency Admin', 'ag-2'), make('emp1', 'Employee', 'ag-1')];
     aiAgentStore.agents = [];
+    startCall.mockClear();
     const app = express();
     app.use(express.json());
-    app.use('/ai', createAiAgentsRouter({ callerIdFor: () => null } as unknown as AiCalls));
+    app.use('/ai', createAiAgentsRouter({ callerIdFor: () => null, start: startCall } as unknown as AiCalls));
     server = app.listen(0);
   });
   afterEach(() => {
@@ -47,14 +49,61 @@ describe('AI voice agent configuration', () => {
     return new Promise<void>((done) => server.close(() => done()));
   });
 
-  it('creates, edits and deletes drafts, and refuses to publish without live audio', async () => {
+  it('creates, edits and deletes drafts', async () => {
     const created = await api('admin1', 'POST', '', body);
     expect(created.body.agent).toMatchObject({ agencyId: 'ag-1', status: 'draft' });
     const id = created.body.agent.id;
     expect((await api('admin1', 'PUT', `/${id}`, { ...body, name: 'Asha 2', status: 'published' })).body.agent).toMatchObject({ name: 'Asha 2', status: 'draft' });
-    expect((await api('admin1', 'POST', `/${id}/publish`)).body.code).toBe('LIVE_AUDIO_UNAVAILABLE');
     expect((await api('admin1', 'DELETE', `/${id}`)).status).toBe(200);
     expect(aiAgentStore.agents).toHaveLength(0);
+  });
+
+  it('offers only published agents of the own agency for calls, with just their id and name', async () => {
+    const create = async (user: string, name: string) => (await api(user, 'POST', '', { ...body, name })).body.agent.id as string;
+    const [zoya, asha, draft, other] = [
+      await create('admin1', 'Zoya'), await create('admin1', 'Asha'), await create('admin1', 'Draft'), await create('admin2', 'Other'),
+    ];
+    const offered = async (user: string) => (await api(user, 'GET', '/callable')).body.agents;
+    expect(await offered('admin1')).toEqual([]);
+
+    for (const id of [zoya, asha]) expect((await api('admin1', 'POST', `/${id}/publish`)).body.agent.status).toBe('published');
+    await api('admin2', 'POST', `/${other}/publish`);
+    expect(await offered('admin1')).toEqual([{ id: asha, name: 'Asha' }, { id: zoya, name: 'Zoya' }]);
+    expect(await offered('admin2')).toEqual([{ id: other, name: 'Other' }]);
+    expect((await api('emp1', 'GET', '/callable')).status).toBe(403);
+    expect((await api('admin2', 'POST', `/${draft}/publish`)).status).toBe(404);
+    expect((await api('admin2', 'POST', `/${asha}/deactivate`)).status).toBe(404);
+
+    // Renaming keeps an agent published.
+    await api('admin1', 'PUT', `/${zoya}`, { ...body, name: 'Zoya 2' });
+    await api('admin1', 'POST', `/${asha}/deactivate`);
+    expect(await offered('admin1')).toEqual([{ id: zoya, name: 'Zoya 2' }]);
+    await api('admin1', 'DELETE', `/${zoya}`);
+    expect(await offered('admin1')).toEqual([]);
+
+    await api('admin1', 'POST', `/${asha}/publish`);
+    mockDb.agencies[0].status = 'suspended';
+    mockDb.users.push({ ...mockDb.users[0], id: 'super', role: 'Super Admin', agencyId: null });
+    expect(await offered('super')).toEqual([{ id: other, name: 'Other' }]);
+  });
+
+  it('calls with exactly the chosen agent, and only if it is published', async () => {
+    vi.stubEnv('SARVAM_API_KEY', 'test-key');
+    const first = (await api('admin1', 'POST', '', { ...body, maxDurationMin: 2 })).body.agent.id;
+    const second = (await api('admin1', 'POST', '', { ...body, name: 'Ravi', language: 'hi-IN', voiceGender: 'male', voice: 'ratan_hi_recovery', greeting: 'Namaste', closing: 'Bye', instructions: 'Ask', knowledgeBase: 'Facts', maxDurationMin: 7 })).body.agent.id;
+    const call = (id: string, user = 'admin1') => api(user, 'POST', `/${id}/call`, { phone: '+919812345678', consentConfirmed: true });
+    expect((await call(second)).body.code).toBe('AGENT_NOT_ACTIVE');
+    await api('admin1', 'POST', `/${first}/publish`);
+    await api('admin1', 'POST', `/${second}/publish`);
+    expect((await call(second, 'admin2')).status).toBe(404);
+    expect((await call(second)).status).toBe(201);
+    expect(startCall).toHaveBeenCalledTimes(1);
+    expect(startCall.mock.calls[0][0]).toMatchObject({
+      id: second, name: 'Ravi', language: 'hi-IN', voice: 'ratan_hi_recovery', greeting: 'Namaste', closing: 'Bye', instructions: 'Ask', knowledgeBase: 'Facts', maxDurationMin: 7,
+    });
+    await api('admin1', 'POST', `/${second}/deactivate`);
+    expect((await call(second)).body.code).toBe('AGENT_NOT_ACTIVE');
+    expect(startCall).toHaveBeenCalledTimes(1);
   });
 
   it('is limited to admins of the same agency', async () => {

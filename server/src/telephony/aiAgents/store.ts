@@ -17,7 +17,8 @@ export interface AiVoiceAgent {
   followUpRules: string;
   outcomes: string[];
   maxDurationMin: number;
-  status: 'draft' | 'published';
+  /** Only a published agent can make calls. An inactive one was published before. */
+  status: 'draft' | 'published' | 'inactive';
   updatedAt: string;
   updatedBy: string;
 }

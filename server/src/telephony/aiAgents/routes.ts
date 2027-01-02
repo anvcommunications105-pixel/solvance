@@ -57,8 +57,8 @@ const callSchema = z.object({
   consentConfirmed: z.literal(true),
 });
 
-/** SIM calls need audio in both directions, which the USB IVR does not provide. Vobiz calls are placed one at a time. */
-const PUBLISH_BLOCKER = `AI agents cannot make or take calls on the SIM device yet. ${USB_IVR_CAPABILITIES.aiVoiceAgent.reason}`;
+/** SIM calls need audio in both directions, which the USB IVR does not provide. */
+const SIM_NOTICE = `AI agents cannot make or take calls on the SIM device yet. ${USB_IVR_CAPABILITIES.aiVoiceAgent.reason}`;
 
 export function createAiAgentsRouter(calls: AiCalls): Router {
   const router = Router();
@@ -92,9 +92,27 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
       agencies: mockDb.agencies
         .filter((a) => !a.deletedAt && (user.role === 'Super Admin' || a.id === user.agencyId))
         .map((a) => ({ id: a.id, name: a.agencyName })),
-      publishBlocker: PUBLISH_BLOCKER,
+      simNotice: SIM_NOTICE,
       voiceReady: isSarvamConfigured(),
       voices: VOICES,
+      callerId: calls.callerIdFor(user),
+    });
+  });
+
+  /** Published agents of agencies that are in use. */
+  const isCallable = (agent: AiVoiceAgent) =>
+    agent.status === 'published' &&
+    mockDb.agencies.some((a) => a.id === agent.agencyId && !a.deletedAt && a.status !== 'suspended');
+
+  /** What the dialers need. Everything else about the agent is loaded from its id when the call starts. */
+  router.get('/callable', (_req, res) => {
+    const user = res.locals.user as User;
+    res.json({
+      agents: aiAgentStore.agents
+        .filter((a) => canAccess(user, a) && isCallable(a))
+        .map((a) => ({ id: a.id, name: a.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      voiceReady: isSarvamConfigured(),
       callerId: calls.callerIdFor(user),
     });
   });
@@ -261,6 +279,9 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
     const user = res.locals.user as User;
     const agent = aiAgentStore.agents.find((a) => a.id === req.params.id && canAccess(user, a));
     if (!agent) return void res.status(404).json({ error: 'AI agent not found' });
+    if (!isCallable(agent)) {
+      return void res.status(409).json({ error: 'This AI agent is not active. Publish it or select another one.', code: 'AGENT_NOT_ACTIVE' });
+    }
     const parsed = callSchema.safeParse(req.body);
     if (!parsed.success) {
       return void res.status(400).json({ error: 'Enter a phone number and confirm that the person agreed to an automated call' });
@@ -299,9 +320,16 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
     res.json({ call });
   });
 
-  router.post('/:id/publish', (_req, res) => {
-    res.status(409).json({ error: PUBLISH_BLOCKER, code: 'LIVE_AUDIO_UNAVAILABLE' });
-  });
+  const setStatus = (status: 'published' | 'inactive', action: string): RequestHandler => (req, res) => {
+    const user = res.locals.user as User;
+    const agent = aiAgentStore.agents.find((a) => a.id === req.params.id && canAccess(user, a));
+    if (!agent) return void res.status(404).json({ error: 'AI agent not found' });
+    Object.assign(agent, { status, updatedAt: new Date().toISOString(), updatedBy: user.name });
+    audit(user, action, agent);
+    res.json({ agent });
+  };
+  router.post('/:id/publish', setStatus('published', 'AI_AGENT_PUBLISHED'));
+  router.post('/:id/deactivate', setStatus('inactive', 'AI_AGENT_DEACTIVATED'));
 
   return router;
 }
