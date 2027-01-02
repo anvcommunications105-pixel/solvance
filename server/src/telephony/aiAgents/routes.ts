@@ -9,7 +9,7 @@ import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { requireVobizSelected } from '../usbIvr/routes.ts';
 import { AiCallError, AiCalls } from './calls.ts';
-import { ChatMessage, isSarvamConfigured, replySentences, resolveVoice, SarvamError, speak, speakerOf, transcribe, VOICES } from './sarvam.ts';
+import { ChatMessage, isSarvamConfigured, keytermsFor, replySentences, resolveVoice, SarvamError, speak, speakerOf, transcribe, VOICES } from './sarvam.ts';
 import { openingLines } from './phoneCall.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
 
@@ -289,7 +289,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
       if (!parsed.data.audio) {
         for (const line of openingLines(agent)) await sendReply(line, speak(line, agent, abort.signal));
       } else {
-        const heard = await transcribe(Buffer.from(parsed.data.audio, 'base64'), agent.language, abort.signal);
+        const heard = await transcribe(Buffer.from(parsed.data.audio, 'base64'), agent.language, abort.signal, 'wav', keytermsFor(agent));
         send({ type: 'heard', text: heard });
         if (heard) {
           const history: ChatMessage[] = [...parsed.data.history, { role: 'user', content: heard }];

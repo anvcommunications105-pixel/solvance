@@ -101,6 +101,40 @@ function encodeWavBase64(samples) {
   return btoa(binary);
 }
 
+// server/src/telephony/aiAgents/numberWords.ts
+var MARATHI = "शून्य एक दोन तीन चार पाच सहा सात आठ नऊ दहा अकरा बारा तेरा चौदा पंधरा सोळा सतरा अठरा एकोणीस वीस एकवीस बावीस तेवीस चोवीस पंचवीस सव्वीस सत्तावीस अठ्ठावीस एकोणतीस तीस एकतीस बत्तीस तेहेतीस चौतीस पस्तीस छत्तीस सदतीस अडतीस एकोणचाळीस चाळीस एक्केचाळीस बेचाळीस त्रेचाळीस चव्वेचाळीस पंचेचाळीस सेहेचाळीस सत्तेचाळीस अठ्ठेचाळीस एकोणपन्नास पन्नास एक्कावन्न बावन्न त्रेपन्न चोपन्न पंचावन्न छप्पन्न सत्तावन्न अठ्ठावन्न एकोणसाठ साठ एकसष्ट बासष्ट त्रेसष्ट चौसष्ट पासष्ट सहासष्ट सदुसष्ट अडुसष्ट एकोणसत्तर सत्तर एक्काहत्तर बाहत्तर त्र्याहत्तर चौऱ्याहत्तर पंच्याहत्तर शहात्तर सत्याहत्तर अठ्ठ्याहत्तर एकोणऐंशी ऐंशी एक्क्याऐंशी ब्याऐंशी त्र्याऐंशी चौऱ्याऐंशी पंच्याऐंशी शहाऐंशी सत्त्याऐंशी अठ्ठ्याऐंशी एकोणनव्वद नव्वद एक्क्याण्णव ब्याण्णव त्र्याण्णव चौऱ्याण्णव पंच्याण्णव शहाण्णव सत्त्याण्णव अठ्ठ्याण्णव नव्व्याण्णव".split(
+  " "
+);
+var HINDI = "शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस इकतालीस बयालीस तैंतालीस चौवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उन्यासी अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे".split(
+  " "
+);
+var UNITS = {
+  "mr-IN": { below100: MARATHI, hundred: (n) => n === 1 ? "शंभर" : `${MARATHI[n]}शे`, hundredAnd: (n) => `${MARATHI[n]}शे`, thousand: "हजार", lakh: "लाख" },
+  "hi-IN": { below100: HINDI, hundred: (n) => `${HINDI[n]} सौ`, hundredAnd: (n) => `${HINDI[n]} सौ`, thousand: "हज़ार", lakh: "लाख" }
+};
+function numberInWords(n, language) {
+  const { below100, hundred, hundredAnd, thousand, lakh } = UNITS[language];
+  const words = [];
+  let rest = n;
+  if (rest >= 1e5) words.push(below100[Math.floor(rest / 1e5)], lakh);
+  rest %= 1e5;
+  if (rest >= 1e3) words.push(below100[Math.floor(rest / 1e3)], thousand);
+  rest %= 1e3;
+  if (rest >= 100) words.push((rest % 100 === 0 ? hundred : hundredAnd)(Math.floor(rest / 100)));
+  rest %= 100;
+  if (rest > 0 || words.length === 0) words.push(below100[rest]);
+  return words.join(" ");
+}
+function explainNumbers(text, language) {
+  if (language === "en-IN") return text;
+  return text.replace(/(?<![\d:.,])\d[\d,]*(?![\d:]|[.,]\d)/g, (match) => {
+    const digits = match.replace(/,/g, "");
+    const trailing = /,+$/.exec(match)?.[0] ?? "";
+    if (digits.length > 7 || digits.length === 6 || digits.length > 1 && digits.startsWith("0")) return match;
+    return `${digits} (${numberInWords(Number(digits), language)})${trailing}`;
+  });
+}
+
 // server/src/telephony/aiAgents/voiceGender.ts
 var START = "(?<![\\p{L}\\p{M}])";
 var END = "(?![\\p{L}\\p{M}])";
@@ -219,12 +253,24 @@ async function call(path, body, signal) {
   if (res.status === 429) throw new SarvamError("Sarvam is busy. Wait a moment and try again.");
   throw new SarvamError(`Sarvam returned an error (${res.status}). Try again.`);
 }
-async function transcribe(audio, language, signal, format = "wav") {
+var MAX_KEYTERMS = 50;
+var TELECOM_TERMS = ["Airtel", "Jio", "Vi", "BSNL", "Vodafone", "Idea"];
+function keytermsFor(agent) {
+  const text = [agent.greeting, agent.closing, agent.instructions, agent.knowledgeBase].join("\n");
+  const count = /* @__PURE__ */ new Map();
+  const add = (word) => count.set(word, (count.get(word) ?? 0) + 1);
+  for (const [, word] of text.matchAll(/(?<=[a-z,\p{Script=Devanagari}] )([A-Z][a-z]+[A-Za-z]*)/gu)) add(word);
+  for (const [, word] of text.matchAll(new RegExp("(?<=\\p{Script=Devanagari} )([A-Za-z]{3,})", "gu"))) add(word);
+  const names = [...count].sort((a, b) => b[1] - a[1]).map(([word]) => word);
+  return [.../* @__PURE__ */ new Set([.../\bSIMs?\b/.test(text) ? TELECOM_TERMS : [], ...names])].filter((word) => word.length <= 64).slice(0, MAX_KEYTERMS);
+}
+async function transcribe(audio, language, signal, format = "wav", keyterms = []) {
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: `audio/${format}` }), format === "wav" ? "speech.wav" : "speech.mp3");
   form.append("model", "saaras:v4");
   form.append("mode", "codemix");
   form.append("language_code", language);
+  if (keyterms.length > 0) form.append("keyterms", JSON.stringify(keyterms));
   const data = await (await call("/speech-to-text", form, signal)).json();
   return data.transcript?.trim() || "";
 }
@@ -244,7 +290,7 @@ var PHONE_SAMPLE_RATE = 16e3;
 var PHONE_VOLUME = 0.6;
 var WAV_HEADER_BYTES = 44;
 function phoneClarity() {
-  const gain = 10 ** (5 / 40);
+  const gain = 10 ** (3 / 40);
   const w = 2 * Math.PI * 2500 / PHONE_SAMPLE_RATE;
   const alpha = Math.sin(w) / (2 * 0.8);
   const a0 = 1 + alpha / gain;
@@ -421,6 +467,9 @@ ${phoneRules(phone, agent.kind)}`] : [],
     ["Limits. These come before everything above:", ...LIMITS[agent.kind ?? "collection"], ...COMMON_LIMITS].join("\n"),
     [
       "How to talk. Follow this in every reply:",
+      "If you repeat a number, a name or a time, say exactly what the person said. When someone gives a quantity, a date or a time, repeat it once, so that a mistake is noticed. If they correct you, use the new value.",
+      'Short answers are often misheard. If an answer does not fit your question, think of an answer that sounds like it and does fit, and check that one: "Airtel म्हणालात ना?" Never build on an answer that makes no sense, and never ask for the same thing more than twice.',
+      .../\bSIMs?\b/.test(agent.instructions + agent.greeting) ? ['Names of networks are often misheard: "18", "80", "एटी", "Agar" or "येते" is Airtel; "बी", "जी" or "V" is Vi; "जियो", "Geo" or "जीव" is Jio.'] : [],
       "The first message in the conversation is your greeting. The person heard it. Your introduction, the company name and the fact that you are automated are done, even if the text above asks for them. Say them again only if the person asks who you are.",
       "First react to what the person just said, in a few words that show you understood it. If they asked something, answer that first.",
       "Then say or ask the one next thing that follows from their answer. Never ask something they have already answered, and never repeat a sentence you already said. If you must ask again, use different words.",
@@ -451,7 +500,7 @@ async function* replySentences(agent, history, signal, phone) {
     "/v2/chat/completions",
     {
       model: "sarvam-105b-conversations",
-      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting)],
+      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting).map((m) => m.role === "user" ? { ...m, content: explainNumbers(m.content, agent.language) } : m)],
       temperature: 0.4,
       max_tokens: 400,
       stream: true
@@ -489,6 +538,7 @@ var OUT_RATE = PHONE_SAMPLE_RATE;
 var OUT_BYTES_PER_MS = OUT_RATE * 2 / 1e3;
 var OUT_CHUNK_BYTES = 20 * OUT_BYTES_PER_MS;
 var PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3, endSilenceMs: 450 };
+var PADDING_SAMPLES = 0.4 * VOICE_SAMPLE_RATE;
 var IDLE_MS = 1e4;
 var END_MARK = /\[END\]/gi;
 var PLAYBACK_GRACE_MS = 2500;
@@ -551,6 +601,7 @@ function decodeCallerAudio(payload, encoding, sampleRate) {
 var AiPhoneCall = class {
   constructor(options) {
     this.options = options;
+    this.keyterms = keytermsFor(options.agent);
   }
   options;
   transcript = [];
@@ -562,6 +613,7 @@ var AiPhoneCall = class {
   queued = [];
   playbackEndsAt = 0;
   counter = 0;
+  keyterms;
   opening = true;
   /** The name of the line that says that this is an automated call, once it was sent. */
   openingLine;
@@ -656,8 +708,10 @@ var AiPhoneCall = class {
     const { agent, customerName } = this.options;
     const turn = this.beginTurn();
     try {
-      const wav = Buffer.from(encodeWavBase64(utterance), "base64");
-      const heard = await transcribe(wav, agent.language, turn.signal);
+      const padded = new Float32Array(utterance.length + 2 * PADDING_SAMPLES);
+      padded.set(utterance, PADDING_SAMPLES);
+      const wav = Buffer.from(encodeWavBase64(padded), "base64");
+      const heard = await transcribe(wav, agent.language, turn.signal, "wav", this.keyterms);
       if (turn.signal.aborted) return;
       if (!heard) return this.endTurn(turn);
       this.transcript.push({ role: "user", content: heard, at: (/* @__PURE__ */ new Date()).toISOString() });

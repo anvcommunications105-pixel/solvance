@@ -1,4 +1,5 @@
 import type { AiVoiceAgent } from './store.ts';
+import { explainNumbers } from './numberWords.ts';
 import { matchVoiceGender } from './voiceGender.ts';
 
 export interface ChatMessage {
@@ -85,17 +86,38 @@ async function call(path: string, body: FormData | object, signal: AbortSignal):
   throw new SarvamError(`Sarvam returned an error (${res.status}). Try again.`);
 }
 
+const MAX_KEYTERMS = 50;
+const TELECOM_TERMS = ['Airtel', 'Jio', 'Vi', 'BSNL', 'Vodafone', 'Idea'];
+
+/**
+ * Names and English words from the agent's own text, such as "Airtel". Speech recognition then expects them, which
+ * matters on a phone line, where short names are easily mistaken for others.
+ */
+export function keytermsFor(agent: Pick<AiVoiceAgent, 'greeting' | 'instructions' | 'knowledgeBase' | 'closing'>): string[] {
+  const text = [agent.greeting, agent.closing, agent.instructions, agent.knowledgeBase].join('\n');
+  const count = new Map<string, number>();
+  const add = (word: string) => count.set(word, (count.get(word) ?? 0) + 1);
+  // A capital letter in the middle of a sentence marks a name.
+  for (const [, word] of text.matchAll(/(?<=[a-z,\p{Script=Devanagari}] )([A-Z][a-z]+[A-Za-z]*)/gu)) add(word);
+  // English words that are used inside Marathi or Hindi sentences.
+  for (const [, word] of text.matchAll(/(?<=\p{Script=Devanagari} )([A-Za-z]{3,})/gu)) add(word);
+  const names = [...count].sort((a, b) => b[1] - a[1]).map(([word]) => word);
+  return [...new Set([...(/\bSIMs?\b/.test(text) ? TELECOM_TERMS : []), ...names])].filter((word) => word.length <= 64).slice(0, MAX_KEYTERMS);
+}
+
 export async function transcribe(
   audio: Buffer,
   language: string,
   signal: AbortSignal,
   format: 'wav' | 'mpeg' = 'wav',
+  keyterms: string[] = [],
 ): Promise<string> {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(audio)], { type: `audio/${format}` }), format === 'wav' ? 'speech.wav' : 'speech.mp3');
   form.append('model', 'saaras:v4');
   form.append('mode', 'codemix');
   form.append('language_code', language);
+  if (keyterms.length > 0) form.append('keyterms', JSON.stringify(keyterms));
   const data = (await (await call('/speech-to-text', form, signal)).json()) as { transcript?: string };
   return data.transcript?.trim() || '';
 }
@@ -131,7 +153,7 @@ const WAV_HEADER_BYTES = 44;
  * so voices that are warm on a computer sound muffled on a call. Returns a filter for 16-bit samples.
  */
 export function phoneClarity(): (pcm: Buffer) => Buffer {
-  const gain = 10 ** (5 / 40);
+  const gain = 10 ** (3 / 40);
   const w = (2 * Math.PI * 2500) / PHONE_SAMPLE_RATE;
   const alpha = Math.sin(w) / (2 * 0.8);
   const a0 = 1 + alpha / gain;
@@ -332,6 +354,11 @@ export function buildSystemPrompt(agent: AiVoiceAgent, phone?: PhoneContext): st
     ['Limits. These come before everything above:', ...LIMITS[agent.kind ?? 'collection'], ...COMMON_LIMITS].join('\n'),
     [
       'How to talk. Follow this in every reply:',
+      'If you repeat a number, a name or a time, say exactly what the person said. When someone gives a quantity, a date or a time, repeat it once, so that a mistake is noticed. If they correct you, use the new value.',
+      'Short answers are often misheard. If an answer does not fit your question, think of an answer that sounds like it and does fit, and check that one: "Airtel म्हणालात ना?" Never build on an answer that makes no sense, and never ask for the same thing more than twice.',
+      ...(/\bSIMs?\b/.test(agent.instructions + agent.greeting)
+        ? ['Names of networks are often misheard: "18", "80", "एटी", "Agar" or "येते" is Airtel; "बी", "जी" or "V" is Vi; "जियो", "Geo" or "जीव" is Jio.']
+        : []),
       'The first message in the conversation is your greeting. The person heard it. Your introduction, the company name and the fact that you are automated are done, even if the text above asks for them. Say them again only if the person asks who you are.',
       'First react to what the person just said, in a few words that show you understood it. If they asked something, answer that first.',
       'Then say or ask the one next thing that follows from their answer. Never ask something they have already answered, and never repeat a sentence you already said. If you must ask again, use different words.',
@@ -377,7 +404,7 @@ export async function* replySentences(
     '/v2/chat/completions',
     {
       model: 'sarvam-105b-conversations',
-      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting)],
+      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting).map((m) => (m.role === 'user' ? { ...m, content: explainNumbers(m.content, agent.language) } : m))],
       temperature: 0.4,
       max_tokens: 400,
       stream: true,

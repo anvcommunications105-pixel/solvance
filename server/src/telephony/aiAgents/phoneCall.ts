@@ -1,5 +1,5 @@
 import { encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from '../../../../shared/voice/voiceTurn.ts';
-import { ChatMessage, PHONE_SAMPLE_RATE, replySentences, speakForPhone, transcribe } from './sarvam.ts';
+import { ChatMessage, keytermsFor, PHONE_SAMPLE_RATE, replySentences, speakForPhone, transcribe } from './sarvam.ts';
 import type { AiVoiceAgent } from './store.ts';
 import { matchVoiceGender } from './voiceGender.ts';
 
@@ -8,6 +8,7 @@ const OUT_BYTES_PER_MS = (OUT_RATE * 2) / 1000;
 const OUT_CHUNK_BYTES = 20 * OUT_BYTES_PER_MS;
 /** Phone lines are quieter than a laptop microphone and carry little of the agent's own voice. */
 const PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3, endSilenceMs: 450 };
+const PADDING_SAMPLES = 0.4 * VOICE_SAMPLE_RATE;
 const IDLE_MS = 10_000;
 const END_MARK = /\[END\]/gi;
 /** Vobiz does not promise to confirm playback, so the audio counts as played this long after it should have ended. */
@@ -113,6 +114,7 @@ export class AiPhoneCall {
   private queued: { name: string; line: TranscriptLine }[] = [];
   private playbackEndsAt = 0;
   private counter = 0;
+  private readonly keyterms: string[];
   private opening = true;
   /** The name of the line that says that this is an automated call, once it was sent. */
   private openingLine: string | undefined;
@@ -127,7 +129,9 @@ export class AiPhoneCall {
 
   private send: (message: object) => void = () => undefined;
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    this.keyterms = keytermsFor(options.agent);
+  }
 
   get hasStarted(): boolean {
     return this.streamId !== '';
@@ -222,8 +226,11 @@ export class AiPhoneCall {
     const { agent, customerName } = this.options;
     const turn = this.beginTurn();
     try {
-      const wav = Buffer.from(encodeWavBase64(utterance), 'base64');
-      const heard = await transcribe(wav, agent.language, turn.signal);
+      // Single words are understood better with some silence around them.
+      const padded = new Float32Array(utterance.length + 2 * PADDING_SAMPLES);
+      padded.set(utterance, PADDING_SAMPLES);
+      const wav = Buffer.from(encodeWavBase64(padded), 'base64');
+      const heard = await transcribe(wav, agent.language, turn.signal, 'wav', this.keyterms);
       if (turn.signal.aborted) return;
       if (!heard) return this.endTurn(turn);
       this.transcript.push({ role: 'user', content: heard, at: new Date().toISOString() });

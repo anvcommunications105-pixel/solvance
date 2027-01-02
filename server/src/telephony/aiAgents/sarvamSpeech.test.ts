@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { phoneClarity, resolveVoice, speakForPhone, VOICES } from './sarvam';
+import { keytermsFor, phoneClarity, resolveVoice, speakForPhone, VOICES } from './sarvam';
 
 const agent = { language: 'mr-IN', voiceGender: 'female', voice: 'neha_mr_narration', speechRate: 1 } as const;
 const stream = (...chunks: Buffer[]) =>
@@ -18,6 +18,23 @@ const gainAt = (hz: number) => {
   const power = (b: Buffer) => Array.from({ length: 4000 }, (_, i) => b.readInt16LE(8000 + i * 2) ** 2).reduce((a, v) => a + v, 0);
   return Math.sqrt(power(phoneClarity()(tone)) / power(tone));
 };
+
+describe('words for speech recognition', () => {
+  it('takes names and English words from the text of the agent', () => {
+    const terms = keytermsFor({
+      greeting: 'नमस्कार, मी Airtel Corporate कडून बोलतेय.',
+      closing: '',
+      instructions: 'Never promise it. You call for Airtel. Use TraceMate for staff. "आमची team येऊन booster लावेल" and ask about the SIM.',
+      knowledgeBase: '',
+    });
+    expect(terms).toEqual(expect.arrayContaining(['Airtel', 'Jio', 'Vi', 'Corporate', 'TraceMate', 'team', 'booster']));
+    expect(terms).not.toContain('Never');
+    expect(terms.filter((t) => t === 'Airtel')).toHaveLength(1);
+    expect(keytermsFor({ greeting: 'Hello.', closing: '', instructions: '', knowledgeBase: '' })).toEqual([]);
+    const many = Array.from({ length: 90 }, (_, i) => `the Name${String.fromCharCode(97 + (i % 26), 97 + Math.floor(i / 26))} `).join('');
+    expect(keytermsFor({ greeting: many, closing: '', instructions: '', knowledgeBase: '' })).toHaveLength(50);
+  });
+});
 
 describe('Sarvam speech', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -63,6 +80,6 @@ describe('Sarvam speech', () => {
 
   it('makes the range that carries clarity on a phone louder than the low range', () => {
     expect(gainAt(300)).toBeCloseTo(0.6, 1);
-    expect(gainAt(2500) / gainAt(300)).toBeGreaterThan(1.6);
+    expect(gainAt(2500) / gainAt(300)).toBeGreaterThan(1.3);
   });
 });

@@ -312,7 +312,7 @@ const LOW_PASS = Array.from({ length: TAPS }, (_, i) => {
 
 /** Brings the speech to the usual loudness of a phone call. Peaks are rounded off instead of cut. */
 function louder(v) {
-  const x = (v * 1.5) / 32768;
+  const x = (v * 1.25) / 32768;
   const size = Math.abs(x);
   return Math.round(Math.sign(x) * (size < 0.6 ? size : 0.6 + 0.35 * Math.tanh((size - 0.6) / 0.35)) * 32767);
 }

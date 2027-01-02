@@ -137,9 +137,9 @@ describe('sound for the phone line', () => {
       expect(Math.abs(out.length - 3200)).toBeLessThan(20);
       return Math.max(...out.slice(200).map(Math.abs));
     };
-    // 1.5 times louder, as the phone line needs it.
-    expect(level(1000)).toBeGreaterThan(13_500);
-    expect(level(1000)).toBeLessThan(16_000);
+    // A little louder, as the phone line needs it.
+    expect(level(1000)).toBeGreaterThan(11_500);
+    expect(level(1000)).toBeLessThan(13_500);
     expect(level(6000)).toBeLessThan(450);
   });
 
