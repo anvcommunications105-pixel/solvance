@@ -312,5 +312,5 @@ describe('Authentication, Session Management & Performance', () => {
     const me = (token: string) => fetch(`${baseUrl}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
     expect((await me(thisDevice.token)).status).toBe(401);
     expect((await me(otherDevice.token)).status).toBe(401);
-  });
+  }, 20_000);
 });

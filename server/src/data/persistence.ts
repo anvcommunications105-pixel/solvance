@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { mockDb } from './mockDb.ts';
 import { DEFAULT_ROLE_DIAL_POLICY, telephonyStore } from '../telephony/store.ts';
 import { generateDefaultSubscriptionPlans } from './seedGenerator.ts';
+import { applyDinstarSnapshot, DinstarGateway, dinstarStore } from '../telephony/dinstar/store.ts';
 import { applyUsbIvrSnapshot, PersistedUsbIvr, snapshotUsbIvr } from '../telephony/usbIvr/store.ts';
 import { AiCallRecord, AiVoiceAgent, aiAgentStore } from '../telephony/aiAgents/store.ts';
 
@@ -25,6 +26,7 @@ export interface PersistedDatabase {
   updatedAt: string;
   /** Added with USB IVR support; absent in older snapshots. */
   usbIvr?: PersistedUsbIvr;
+  dinstarGateways?: DinstarGateway[];
   aiAgents?: AiVoiceAgent[];
   aiCalls?: AiCallRecord[];
   preserved: {
@@ -110,6 +112,7 @@ export function snapshotDatabase(): PersistedDatabase {
     purgedPortfolioV3: true,
     updatedAt: new Date().toISOString(),
     usbIvr: snapshotUsbIvr(),
+    dinstarGateways: dinstarStore.gateways,
     aiAgents: aiAgentStore.agents,
     aiCalls: aiAgentStore.calls,
     preserved: {
@@ -406,6 +409,7 @@ function resetMemoryToBlankSlate(): void {
   mockDb.screenShares = [];
   mockDb.liveActivity = [];
   applyUsbIvrSnapshot();
+  applyDinstarSnapshot();
   aiAgentStore.agents = [];
   telephonyStore.calls = [];
   telephonyStore.campaigns = [];
@@ -419,6 +423,7 @@ export function applySnapshotToMemory(db: PersistedDatabase): void {
   }
 
   applyUsbIvrSnapshot(db.usbIvr);
+  applyDinstarSnapshot(db.dinstarGateways);
   aiAgentStore.agents = Array.isArray(db.aiAgents) ? db.aiAgents : [];
   // A call that was running when the server stopped has lost its audio.
   aiAgentStore.calls = (Array.isArray(db.aiCalls) ? db.aiCalls : []).map((c) =>

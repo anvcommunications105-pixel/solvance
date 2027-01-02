@@ -12,3 +12,6 @@ server/data/collectiq-db.json
 playwright-report
 test-results
 .DS_Store
+
+# Passwords of the office gateway connector
+connector/connector.env

@@ -15,6 +15,7 @@ import { apiFetch } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { CallDoctorPanel } from './CallDoctorPanel';
+import { GsmGatewayPanel } from './GsmGatewayPanel';
 import { UsbDevicesPanel } from './UsbDevicesPanel';
 
 interface EndpointItem {
@@ -67,7 +68,7 @@ interface CampaignItem {
 export function TelephonySettingsPage() {
   const currentUser = useAuthStore((s) => s.user);
   const isSuperAdmin = currentUser?.role === 'Super Admin';
-  const [activeTab, setActiveTab] = useState<'settings' | 'doctor' | 'usb'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'doctor' | 'usb' | 'gsm'>('settings');
   const addToast = useUIStore((s) => s.addToast);
   const [health, setHealth] = useState<{
     providerMode: string;
@@ -243,6 +244,7 @@ export function TelephonySettingsPage() {
             </button>
             {([
               ['usb', 'USB IVR Diagnostics'],
+              ['gsm', 'GSM Gateway'],
             ] as const).map(([tab, label]) => (
               <button
                 key={tab}
@@ -263,6 +265,8 @@ export function TelephonySettingsPage() {
         <CallDoctorPanel />
       ) : activeTab === 'usb' ? (
         <UsbDevicesPanel />
+      ) : activeTab === 'gsm' ? (
+        <GsmGatewayPanel />
       ) : (
         <>
 
