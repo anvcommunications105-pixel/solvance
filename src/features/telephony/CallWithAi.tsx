@@ -4,7 +4,7 @@ import { Badge, Button, Card, FloatingInput } from '@/components/ui/Primitives';
 import { apiFetch } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUsbIvrStore } from '@/store/useUsbIvrStore';
-import { AgentSelect, CallLine, lineBlocker, LineSelect, useCallableAgents } from './AgentSelect';
+import { AgentSelect, CallLine, lineBlocker, LineSelect, LineWarning, useCallableAgents } from './AgentSelect';
 
 interface AiCall {
   id: string;
@@ -202,6 +202,7 @@ export function AiDialer({
               <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               This person has agreed to an automated call. The call text is saved for admins of this agency.
             </label>
+            <LineWarning line={line} setup={setup} />
             {usbSelected && !active && (
               <div className="space-y-2 rounded-control bg-warning-soft p-3 text-xs text-warning-fg">
                 <p>USB IVR is selected. The AI cannot talk through the SIM device yet, so switch to Vobiz to call.</p>

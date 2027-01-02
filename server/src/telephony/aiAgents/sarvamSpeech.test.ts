@@ -52,6 +52,17 @@ describe('Sarvam speech', () => {
     expect(new Set(VOICES.filter((v) => v.language === 'mr-IN').map((v) => v.id)).size).toBe(36);
   });
 
+  it('tries once more when Sarvam is busy, and then gives up', async () => {
+    let calls = 0;
+    let busyTimes = 1;
+    vi.stubGlobal('fetch', async () => (calls++ < busyTimes ? new Response('busy', { status: 429 }) : stream(Buffer.alloc(640, 64))));
+    expect((await collect(speakForPhone('Hello', agent, never))).length).toBeGreaterThan(0);
+    calls = 0;
+    busyTimes = 9;
+    await expect(collect(speakForPhone('Hello', agent, never))).rejects.toThrow('busy');
+    expect(calls).toBe(2);
+  });
+
   it('gives speech before all of it has arrived', async () => {
     let finish = () => {};
     vi.stubGlobal('fetch', async () => new Response(new ReadableStream({

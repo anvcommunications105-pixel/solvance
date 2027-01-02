@@ -9,7 +9,7 @@ import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { maskPhoneNumber } from '../phone.ts';
 import type { GsmLine } from './line.ts';
-import { gatewayForKey, isConnectorOnline, isIdle, isRegistered, sha256 } from './service.ts';
+import { connectorWarning, gatewayForKey, isConnectorOnline, isIdle, isRegistered, sha256 } from './service.ts';
 import { DinstarGateway, DinstarLive, DinstarPort, DinstarReport, dinstarStore } from './store.ts';
 
 const REPORT_EVERY_SEC = 10;
@@ -65,7 +65,7 @@ function changes(before: DinstarReport | undefined, now: DinstarReport): Dinstar
   return events;
 }
 
-export function createDinstarRouter(line?: Pick<GsmLine, 'disconnect' | 'isReady'>): Router {
+export function createDinstarRouter(line?: Pick<GsmLine, 'disconnect' | 'isReady' | 'runsAi'>): Router {
   const router = Router();
 
   /** Sent by the connector on the office network, which signs in with its own key. */
@@ -124,6 +124,7 @@ export function createDinstarRouter(line?: Pick<GsmLine, 'disconnect' | 'isReady
       online,
       callingNote: CALLING_NOTE,
       canCall: Boolean(line?.isReady(gateway.id)),
+      warning: isOwner && line?.isReady(gateway.id) ? connectorWarning(gateway.id, line.runsAi(gateway.id)) : null,
       ports,
       channels: {
         total: ports.length,
@@ -141,6 +142,8 @@ export function createDinstarRouter(line?: Pick<GsmLine, 'disconnect' | 'isReady
       sipTrunkIndex: gateway.sipTrunkIndex,
       channelCount: gateway.channelCount,
       hasConnectorKey: gateway.connectorKeyHash !== null,
+      connectorVersion: connectorOnline ? live!.connectorVersion : '',
+      runsAi: Boolean(line?.runsAi(gateway.id)),
       lastReportAt: live ? new Date(live.reportedAt).toISOString() : null,
       error: connectorOnline ? live!.report.error : null,
       latencyMs: online ? live!.report.latencyMs : null,

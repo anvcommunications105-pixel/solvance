@@ -8,7 +8,7 @@ interface CallableAgents {
   /** The Vobiz number that customers see, if the user may place calls. */
   callerId: string | null;
   /** The GSM gateway with own SIM cards. `null` if the user may not call through it. */
-  gsm: { blocker: string | null } | null;
+  gsm: { blocker: string | null; warning: string | null } | null;
 }
 
 export type CallLine = 'vobiz' | 'gsm';
@@ -61,6 +61,16 @@ export function LineSelect({ value, onChange, disabled, className }: { value: Ca
       <option value="vobiz">Vobiz</option>
       <option value="gsm">Own SIM, GSM gateway (test)</option>
     </select>
+  );
+}
+
+/** Shown above the call button when a call would work, but badly. */
+export function LineWarning({ line, setup }: { line: CallLine; setup: CallableAgents }) {
+  if (line !== 'gsm' || !setup.gsm?.warning) return null;
+  return (
+    <p role="alert" className="rounded-control bg-warning-soft p-3 text-xs font-medium text-warning-fg">
+      {setup.gsm.warning}
+    </p>
   );
 }
 

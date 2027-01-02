@@ -2,6 +2,7 @@ import type { AiVoiceAgent } from './store.ts';
 import { networkMeant } from './networkNames.ts';
 import { explainNumbers } from './numberWords.ts';
 import { shortenPauses } from './pauses.ts';
+import { turnNote } from './turnNotes.ts';
 import { matchVoiceGender } from './voiceGender.ts';
 
 export interface ChatMessage {
@@ -69,7 +70,9 @@ export function isSarvamConfigured(): boolean {
   return Boolean(process.env.SARVAM_API_KEY?.trim());
 }
 
-async function call(path: string, body: FormData | object, signal: AbortSignal): Promise<Response> {
+const BUSY_RETRY_MS = 350;
+
+async function call(path: string, body: FormData | object, signal: AbortSignal, isRetry = false): Promise<Response> {
   const isForm = body instanceof FormData;
   const res = await fetch(`https://api.sarvam.ai${path}`, {
     method: 'POST',
@@ -81,6 +84,12 @@ async function call(path: string, body: FormData | object, signal: AbortSignal):
     signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
   });
   if (res.ok) return res;
+  // A short overload must not spoil a live call.
+  if (!isRetry && (res.status === 429 || res.status >= 500)) {
+    await new Promise((done) => setTimeout(done, BUSY_RETRY_MS));
+    signal.throwIfAborted();
+    return call(path, body, signal, true);
+  }
   console.error(`[Sarvam] ${path} failed: ${res.status} ${(await res.text().catch(() => '')).slice(0, 300)}`);
   if (res.status === 401 || res.status === 403) throw new SarvamError('Sarvam rejected the API key. Check SARVAM_API_KEY in Render.');
   if (res.status === 402) throw new SarvamError('The Sarvam credit is used up. Add credit in the Sarvam dashboard.');
@@ -269,7 +278,7 @@ const SALES_EXAMPLES: Record<AiVoiceAgent['language'], string> = {
     'Person: आमच्याकडे आधीच connections आहेत. You: हो का, छान. किती आहेत साधारण?',
     'Person: bill फार येतं हो. You: अरे बापरे, मग तर एकदा plan बघायलाच पाहिजे. महिन्याला साधारण किती येतं?',
     'Person: किती पैसे लागतील? You: ते किती connections हवेत त्यावर आहे. आमची team नीट हिशोब करून सांगेल. उद्या call केला तर चालेल?',
-    'Person: उद्या करा. You: हो हो, उद्या करतो आम्ही. किती वाजता बरं पडेल?',
+    'Person: उद्या करा. You: हो हो, उद्या करू आपण call. किती वाजता बरं पडेल?',
     'Person: नको, गरज नाही. You: बरं बरं, काही हरकत नाही. वेळ दिलात, thank you हं.',
   ].join('\n'),
   'hi-IN': [
@@ -361,9 +370,12 @@ export function buildSystemPrompt(agent: AiVoiceAgent, phone?: PhoneContext): st
     [
       'How to talk. Follow this in every reply:',
       'If you repeat a number, a name or a time, say exactly what the person said. When someone gives a quantity, a date or a time, repeat it once, so that a mistake is noticed. If they correct you, use the new value.',
-      'Short answers are often misheard. If an answer does not fit your question, think of an answer that sounds like it and does fit, and check that one: "Airtel म्हणालात ना?" Never build on an answer that makes no sense, and never ask for the same thing more than twice.',
+      'Use only what the person really said. Words such as "हं", "ते", "हो" or half a sentence do not answer a question about a name or a number. Then say that it did not come through clearly, and ask once more in simpler words. Never fill in an answer yourself.',
+      'If the person tells you something else than you asked, that matters more. React to it and go on from there. Ask for the same thing at most twice in the whole conversation, then leave it out.',
+      'If the person says no or "नको", or that they do not need it, do not ask the next question. Accept it and say goodbye.',
+      'Never state a fact that is not written above, such as where the office is, who works there, what something costs or how long it takes. Say that the team will tell them.',
       ...(/\bSIMs?\b/.test(agent.instructions + agent.greeting)
-        ? ['Names of networks are often misheard: "18", "80", "एटी", "Agar" or "येते" is Airtel; "बी", "जी" or "V" is Vi; "जियो", "Geo" or "जीव" is Jio.']
+        ? ['A note in brackets after an answer tells which network the person most likely said. Use that name without mentioning the note.']
         : []),
       'The first message in the conversation is your greeting. The person heard it. Your introduction, the company name and the fact that you are automated are done, even if the text above asks for them. Say them again only if the person asks who you are.',
       'First react to what the person just said, in a few words that show you understood it. If they asked something, answer that first.',
@@ -397,12 +409,15 @@ export function normaliseHistory(history: ChatMessage[], greeting = ''): ChatMes
 }
 
 /** Adds what the customer most likely meant. The stored conversation keeps what was heard. */
-function explainAnswers(messages: ChatMessage[], language: AiVoiceAgent['language']): ChatMessage[] {
-  return messages.map((m, i) => {
+function explainAnswers(messages: ChatMessage[], { language, kind }: AiVoiceAgent): ChatMessage[] {
+  const note = turnNote(messages, kind, language);
+  const explained = messages.map((m, i) => {
     if (m.role !== 'user') return m;
     const network = networkMeant(messages[i - 1]?.content ?? '', m.content);
     return { ...m, content: network ? `${m.content} (misheard, the person said "${network}")` : explainNumbers(m.content, language) };
   });
+  if (note) explained[explained.length - 1].content += `\n(Note for you, not said by the person: ${note})`;
+  return explained;
 }
 
 /**
@@ -419,7 +434,7 @@ export async function* replySentences(
     '/v2/chat/completions',
     {
       model: 'sarvam-105b-conversations',
-      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent.language)],
+      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent)],
       temperature: 0.4,
       max_tokens: 400,
       stream: true,

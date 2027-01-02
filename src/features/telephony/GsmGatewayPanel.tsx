@@ -27,6 +27,9 @@ interface Gateway extends Partial<GatewaySettings> {
   online: boolean;
   callingNote: string;
   canCall: boolean;
+  warning: string | null;
+  connectorVersion?: string;
+  runsAi?: boolean;
   ports: { port: number; agencyId: string | null; agencyName: string | null; state: PortState | null }[];
   channels: { total: number; registered: number; available: number; busy: number };
   events: { at: string; text: string }[];
@@ -238,6 +241,17 @@ export function GsmGatewayPanel() {
             <p className="rounded-control bg-bg-muted p-3 text-xs text-text-secondary">
               {g.callingNote} {g.canCall ? 'The line to the office computer is ready.' : 'The line to the office computer is not connected.'}
             </p>
+
+            {g.warning && (
+              <p role="alert" className="rounded-control bg-warning-soft p-3 text-xs font-medium text-warning-fg">
+                {g.warning}
+              </p>
+            )}
+            {g.connectorVersion && (
+              <p className="text-xs text-text-muted">
+                Connector {g.connectorVersion} • AI conversation runs on {g.runsAi ? 'the office computer (fast)' : 'the Solvance server (slow)'}
+              </p>
+            )}
 
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(

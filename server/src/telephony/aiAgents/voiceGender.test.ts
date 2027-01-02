@@ -7,6 +7,8 @@ const PAIRS: ['mr-IN' | 'hi-IN', string, string][] = [
   ['mr-IN', 'बरं, सोपं करून सांगतो.', 'बरं, सोपं करून सांगते.'],
   ['mr-IN', 'मी रवी यांच्याशी बोलू शकतो का?', 'मी रवी यांच्याशी बोलू शकते का?'],
   ['mr-IN', 'मी विचारत होतो, कधी जमेल?', 'मी विचारत होते, कधी जमेल?'],
+  ['mr-IN', 'माफ करा, मी चुकलो.', 'माफ करा, मी चुकले.'],
+  ['hi-IN', 'जी, मैं समझ गया.', 'जी, मैं समझ गई.'],
   ['hi-IN', 'मैं प्रिया बोल रहा हूँ.', 'मैं प्रिया बोल रही हूँ.'],
   ['hi-IN', 'जी, आसान करके बताता हूँ.', 'जी, आसान करके बताती हूँ.'],
   ['hi-IN', 'मैं बाद में फोन करूँगा.', 'मैं बाद में फोन करूँगी.'],
@@ -19,6 +21,11 @@ describe('wording for the gender of the voice', () => {
       expect(matchVoiceGender(text, { language, voiceGender: 'female' })).toBe(female);
       expect(matchVoiceGender(text, { language, voiceGender: 'male' })).toBe(male);
     }
+  });
+
+  it('does not say "we do" in a way that sounds like a man', () => {
+    expect(matchVoiceGender('हो सर, उद्या करतो आम्ही.', { language: 'mr-IN', voiceGender: 'female' })).toBe('हो सर, उद्या करू आम्ही.');
+    expect(matchVoiceGender('आमची team call करते.', { language: 'mr-IN', voiceGender: 'female' })).toBe('आमची team call करते.');
   });
 
   it.each([

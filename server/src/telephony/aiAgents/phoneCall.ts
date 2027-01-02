@@ -9,6 +9,11 @@ const OUT_CHUNK_BYTES = 20 * OUT_BYTES_PER_MS;
 /** Phone lines are quieter than a laptop microphone and carry little of the agent's own voice. */
 const PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3, endSilenceMs: 450 };
 const PADDING_SAMPLES = 0.4 * VOICE_SAMPLE_RATE;
+const JOIN_GAP_SAMPLES = 0.3 * VOICE_SAMPLE_RATE;
+/** Sarvam recognises at most 30 seconds at once. */
+const MAX_JOINED_SAMPLES = 25 * VOICE_SAMPLE_RATE;
+/** Interrupting the agent takes half a second of speech, so this is about the first second of the answer. */
+const CONTINUE_WITHIN_MS = 1500;
 const IDLE_MS = 10_000;
 const END_MARK = /\[END\]/gi;
 /** Vobiz does not promise to confirm playback, so the audio counts as played this long after it should have ended. */
@@ -119,6 +124,12 @@ export class AiPhoneCall {
   /** The name of the line that says that this is an automated call, once it was sent. */
   private openingLine: string | undefined;
   private turn: AbortController | null = null;
+  /** What the customer said last, until the agent's answer to it was heard. */
+  private unanswered: { sound: Float32Array; line?: TranscriptLine } | null = null;
+  /** When the answer to it started to play. */
+  private answerStartedAt = 0;
+  /** What the agent was saying when it was interrupted. */
+  private cutOff: string[] = [];
   private idleMs = 0;
   private idlePrompts = 0;
   private failures = 0;
@@ -199,7 +210,7 @@ export class AiPhoneCall {
       this.idlePrompts = 0;
       this.interrupt();
     }
-    if (utterance) void this.answer(utterance);
+    if (utterance) void this.answer(this.withEarlierPart(utterance));
 
     if (playing || this.turn || this.detector.isSpeaking) this.idleMs = 0;
     else this.idleMs += (samples.length / VOICE_SAMPLE_RATE) * 1000;
@@ -211,13 +222,38 @@ export class AiPhoneCall {
     }
   }
 
+  /**
+   * People pause in the middle of a sentence. If the customer goes on before the answer has really begun, both parts
+   * belong together, and are recognised again as one.
+   */
+  private withEarlierPart(utterance: Float32Array): Float32Array {
+    const earlier = this.unanswered;
+    this.unanswered = null;
+    if (!earlier || earlier.sound.length + utterance.length > MAX_JOINED_SAMPLES) return utterance;
+    if (earlier.line) this.forget(earlier.line);
+    const joined = new Float32Array(earlier.sound.length + JOIN_GAP_SAMPLES + utterance.length);
+    joined.set(earlier.sound);
+    joined.set(utterance, earlier.sound.length + JOIN_GAP_SAMPLES);
+    return joined;
+  }
+
+  private forget(line: TranscriptLine): void {
+    const index = this.transcript.indexOf(line);
+    if (index >= 0) this.transcript.splice(index, 1);
+  }
+
   private interrupt(): void {
     this.turn?.abort();
     this.turn = null;
+    const hasAnswered = this.answerStartedAt > 0 && (this.queued.length === 0 || Date.now() - this.answerStartedAt >= CONTINUE_WITHIN_MS);
+    const isContinuation = this.unanswered !== null && !hasAnswered;
+    if (!isContinuation) this.unanswered = null;
+    this.cutOff = isContinuation ? [] : this.queued.map((q) => q.line.content);
+    if (isContinuation) this.queued.forEach(({ line }) => this.forget(line));
     if (this.queued.length === 0) return;
     this.send({ event: 'clearAudio', streamId: this.streamId });
     // The sentence being spoken was partly heard. Later ones were not, so the agent must not remember them.
-    for (const { line } of this.queued.slice(1)) this.transcript.splice(this.transcript.indexOf(line), 1);
+    for (const { line } of this.queued.slice(1)) this.forget(line);
     this.queued = [];
     this.playbackEndsAt = 0;
   }
@@ -225,6 +261,9 @@ export class AiPhoneCall {
   private async answer(utterance: Float32Array): Promise<void> {
     const { agent, customerName } = this.options;
     const turn = this.beginTurn();
+    const unanswered: NonNullable<typeof this.unanswered> = { sound: utterance };
+    this.unanswered = unanswered;
+    this.answerStartedAt = 0;
     try {
       // Single words are understood better with some silence around them.
       const padded = new Float32Array(utterance.length + 2 * PADDING_SAMPLES);
@@ -232,8 +271,17 @@ export class AiPhoneCall {
       const wav = Buffer.from(encodeWavBase64(padded), 'base64');
       const heard = await transcribe(wav, agent.language, turn.signal, 'wav', this.keyterms);
       if (turn.signal.aborted) return;
-      if (!heard) return this.endTurn(turn);
-      this.transcript.push({ role: 'user', content: heard, at: new Date().toISOString() });
+      if (!heard) {
+        // It was only a noise. The agent goes on with what it was saying.
+        this.unanswered = null;
+        const again = this.cutOff.join(' ');
+        this.cutOff = [];
+        if (again) await this.play(again, speakForPhone(again, agent, turn.signal), turn);
+        return this.endTurn(turn);
+      }
+      this.cutOff = [];
+      unanswered.line = { role: 'user', content: heard, at: new Date().toISOString() };
+      this.transcript.push(unanswered.line);
 
       let wantsToEnd = false;
       let sending = Promise.resolve();
@@ -287,6 +335,7 @@ export class AiPhoneCall {
         const line: TranscriptLine = { role: 'assistant', content: text, at: new Date().toISOString() };
         this.transcript.push(line);
         this.queued.push({ name, line });
+        this.answerStartedAt ||= Date.now();
       }
       this.playbackEndsAt = Math.max(Date.now(), this.playbackEndsAt) + pcm.length / OUT_BYTES_PER_MS;
       rest = Buffer.concat([rest, pcm]);

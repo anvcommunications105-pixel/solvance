@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AiVoiceAgent } from '../aiAgents/store.ts';
 import type { TranscriptLine } from '../aiAgents/phoneCall.ts';
 import { gatewayForKey } from './service.ts';
+import { dinstarStore } from './store.ts';
 
 export const GSM_CONNECTOR_PATH = '/gsm-connector';
 const HELLO_LIMIT_MS = 5000;
@@ -14,6 +15,7 @@ const messageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pong') }),
   z.object({ type: z.literal('ringing'), id: z.string().max(80) }),
   z.object({ type: z.literal('answered'), id: z.string().max(80) }),
+  z.object({ type: z.literal('sound'), id: z.string().max(80), text: z.string().max(600) }),
   z.object({
     type: z.literal('transcript'),
     id: z.string().max(80),
@@ -118,6 +120,10 @@ export class GsmLine {
         if (message.type === 'hello' && message.ai) this.withAi.add(gatewayId);
         else this.withAi.delete(gatewayId);
         ws.send(JSON.stringify({ type: 'welcome' }));
+      } else if (message.type === 'sound') {
+        // Comes just after the end of the call.
+        const live = dinstarStore.live.get(gatewayId);
+        if (live) live.events = [{ at: new Date().toISOString(), text: message.text }, ...live.events].slice(0, 50);
       } else if ('id' in message && this.running.get(gatewayId) === message.id) {
         if (message.type === 'answered') this.onAnswered(message.id);
         else if (message.type === 'transcript') this.onTranscript(message.id, message.lines);

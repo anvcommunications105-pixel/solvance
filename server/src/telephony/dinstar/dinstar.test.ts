@@ -1,5 +1,6 @@
 // @vitest-environment node
 import express from 'express';
+import { readFileSync } from 'fs';
 import http from 'http';
 import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'net';
@@ -10,6 +11,7 @@ import { mockDb } from '../../data/mockDb';
 import { JWT_SECRET } from '../../middleware/auth';
 import type { Role, User } from '../../types';
 import { createDinstarRouter } from './routes';
+import { CONNECTOR_VERSION, connectorWarning } from './service';
 import { dinstarStore } from './store';
 
 const settings = { label: 'Office', model: 'UC2000-VG-32G', address: '192.168.11.1', sipPort: 5060, sipTrunkIndex: 31, channelCount: 32 };
@@ -88,6 +90,17 @@ describe('DINSTAR gateway', () => {
     dinstarStore.live.get(id)!.reportedAt -= 60_000;
     expect(await first('super')).toMatchObject({ connectorOnline: false, online: false });
     expect((await first('super')).ports[21].state).toBeNull();
+  });
+
+  it('warns when the connector is old, and knows the version of the one in this project', async () => {
+    const text = readFileSync(new URL('../../../../connector/dinstar-connector.mjs', import.meta.url), 'utf8');
+    expect(/const VERSION = '([\d.]+)'/.exec(text)?.[1]).toBe(CONNECTOR_VERSION);
+    const { id, report } = await setUp();
+    await report({ version: '1.4.0', ok: true });
+    expect(connectorWarning(id, true)).toContain('1.4.0');
+    await report({ version: CONNECTOR_VERSION, ok: true });
+    expect(connectorWarning(id, true)).toBeNull();
+    expect(connectorWarning(id, false)).toContain('SARVAM_API_KEY');
   });
 
   it('accepts reports only with the current key', async () => {

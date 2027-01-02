@@ -189,6 +189,56 @@ function shortenPauses() {
   };
 }
 
+// server/src/telephony/aiAgents/turnNotes.ts
+var TOPICS = [
+  ["which network they use", /(?:कुठल|कोणत|कोणच|कौन|which)[^.?!]*network|network[^.?!]*(?:कुठल|कोणत|कोणच|कौन|which)|(?:Jio|Vi|Airtel)[^.?!]*(?: की | या | or )[^.?!]*\?/iu],
+  ["how many connections they have", /(?:किती|कितने|कितनी|how many)[^.?!]*(?:SIM|connection|number|नंबर)|(?:SIM|connection|number)[^.?!]*(?:किती|कितने|how many)/iu],
+  ["whether there is a problem", /(?:त्रास|problem|दिक्कत|परेशानी|issue)[^.?!]*\?/iu],
+  ["when to call back", /(?:कधी|कब|किती वाजता|कितने बजे|when|what time)[^.?!]*\?/iu],
+  ["the name", /(?:नाव|नाम|name)[^.?!]*\?/iu],
+  ["the PIN code", /PIN[^.?!]*\?/iu]
+];
+var MAX_ASKS = 2;
+var NO = /नको|गरज नाही|गरज नाहीये|इंटरेस्ट नाही|interest(?:ed)? नाही|नहीं चाहिए|ज़?रूरत नहीं|not interested|don't need|no need/iu;
+var LATER = /नंतर|कामात|busy|बिझी|driving|गाडी|meeting|मीटिंग|उद्या|परवा|बाद में|कल |later|whatsapp|call नको/iu;
+var UNCLEAR = /^(?:हं+|हम्म*|हो|हा|हाँ|हां|ते|तो|ती|आ|अ+|ओ|ए|yes|ok|okay|hmm+|uh+|आमच्या ?कडे|तुमच्या ?कडे|मग|आणि|म्हणजे|वो|हमारे पास)$/iu;
+var ASKS_FOR_FACT = /(?:कुठल|कोणत|कोणच|कौन|किती|कितने|कितनी|कधी|कब|काय|which|how many|when|what)[^.?!]*\?\s*$/iu;
+var word = (list) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${list})(?![\\p{L}\\p{M}])`, "gu");
+var HINDI_WORDS = word("है|हैं|हूँ|हमको|हमें|हमारे|मुझे|में|को|कौन|क्या|कितने|चाहिए|बताओ|बताइए|नहीं|करो|करना|आता है|ज़्यादा|ज्यादा|अभी|हिंदी");
+var MARATHI_WORDS = word("आहे|आहेत|नाही|मला|आम्ही|आम्हाला|आमच्या|मध्ये|कोण|काय|किती|हवे|हवेत|सांगा|करा|येतं|जास्त|आत्ता|वापरतो|बोला|नको");
+function otherLanguage(history, language) {
+  if (language === "en-IN") return null;
+  for (const line of history.filter((l) => l.role === "user").reverse()) {
+    const hindi = line.content.match(HINDI_WORDS)?.length ?? 0;
+    const marathi = line.content.match(MARATHI_WORDS)?.length ?? 0;
+    if (hindi === marathi) continue;
+    const spoken = hindi > marathi ? "hi-IN" : "mr-IN";
+    return spoken === language ? null : spoken === "hi-IN" ? "Hindi" : "Marathi";
+  }
+  return null;
+}
+function turnNote(history, kind, language = "en-IN") {
+  const last = history.at(-1);
+  if (last?.role !== "user") return "";
+  const words = last.content.replace(/[.,!?।]+/g, " ").trim();
+  const question = history.filter((l) => l.role === "assistant").at(-1)?.content ?? "";
+  const notes = [];
+  const other = otherLanguage(history, language);
+  if (other) notes.push(`The person speaks ${other}. Answer completely in everyday ${other}. Also say the prepared sentences in ${other}.`);
+  if (kind === "sales" && NO.test(words) && !LATER.test(words) && words.split(/\s+/).length <= 10) {
+    notes.push("The person says no. Ask nothing more. Accept it kindly, say goodbye and write [END].");
+    return notes.join(" ");
+  }
+  if (UNCLEAR.test(words) && ASKS_FOR_FACT.test(question.trim())) {
+    notes.push("This does not answer your question. You do not know the answer. Say that it did not come through clearly.");
+  }
+  const asked = TOPICS.filter(([, pattern]) => history.filter((l) => l.role === "assistant" && pattern.test(l.content)).length >= MAX_ASKS);
+  if (kind === "sales" && asked.length > 0) {
+    notes.push(`You already asked ${asked.map(([topic]) => topic).join(" and ")} twice. Do not ask that again, go on without it.`);
+  }
+  return notes.join(" ");
+}
+
 // server/src/telephony/aiAgents/voiceGender.ts
 var START2 = "(?<![\\p{L}\\p{M}])";
 var END = "(?![\\p{L}\\p{M}])";
@@ -203,7 +253,7 @@ var rule = (before, male, female, after) => ({
 var RULES = {
   "mr-IN": {
     always: [rule(`${START2}(?:${MARATHI_SAYING})`, "तो", "ते", `य?${END}`)],
-    afterI: [rule(`${START2}(?:${MARATHI_DOING})`, "तो", "ते", `य?${END}`), rule(`त\\s+हो`, "तो", "ते", END)]
+    afterI: [rule(`${START2}(?:${MARATHI_DOING})`, "तो", "ते", `य?${END}`), rule(`त\\s+हो`, "तो", "ते", END), rule(`${START2}(?:समज|चुक|विसर|आ|गे|म्हणा)`, "लो", "ले", END)]
   },
   "hi-IN": {
     always: [
@@ -211,7 +261,7 @@ var RULES = {
       rule(`[\\p{L}\\p{M}]त`, "ा", "ी", `\\s+(?:हूँ|हूं)`),
       rule(`(?:ूँ|ूं|ऊँ|ऊं)ग`, "ा", "ी", END)
     ],
-    afterI: [rule(`${START2}रह`, "ा", "ी", `\\s+थ`), rule(`रही?ा?\\s+थ`, "ा", "ी", END)]
+    afterI: [rule(`${START2}रह`, "ा", "ी", `\\s+थ`), rule(`रही?ा?\\s+थ`, "ा", "ी", END), rule(`${START2}ग`, "या", "ई", END)]
   },
   "en-IN": { always: [], afterI: [] }
 };
@@ -220,6 +270,22 @@ var SAYS_I = {
   "hi-IN": new RegExp(`${START2}मैं${END}`, "u"),
   "en-IN": /$^/
 };
+var WE_DO = [
+  ["कर", "करू"],
+  ["बोल", "बोलू"],
+  ["सांग", "सांगू"],
+  ["बघ", "बघू"],
+  ["पाठव", "पाठवू"],
+  ["कळव", "कळवू"],
+  ["दे", "देऊ"],
+  ["घे", "घेऊ"],
+  ["ठेव", "ठेवू"],
+  ["लाव", "लावू"]
+];
+function neutralWe(sentence) {
+  if (!/(?<![\p{L}\p{M}])आम्ही(?![\p{L}\p{M}])/u.test(sentence)) return sentence;
+  return WE_DO.reduce((s, [stem, future]) => s.replace(new RegExp(`${START2}${stem}तो(?:य)?${END}`, "gu"), future), sentence);
+}
 function matchVoiceGender(text, { language, voiceGender }) {
   const { always, afterI } = RULES[language];
   if (always.length === 0) return text;
@@ -227,7 +293,7 @@ function matchVoiceGender(text, { language, voiceGender }) {
     const rules = SAYS_I[language].test(sentence) ? [...always, ...afterI] : always;
     return rules.reduce(
       (s, r) => voiceGender === "female" ? s.replace(r.male, r.toFemale) : s.replace(r.female, r.toMale),
-      sentence
+      language === "mr-IN" && voiceGender === "female" ? neutralWe(sentence) : sentence
     );
   }).join("");
 }
@@ -289,7 +355,8 @@ var MIN_SENTENCE_CHARS = 12;
 function isSarvamConfigured() {
   return Boolean(process.env.SARVAM_API_KEY?.trim());
 }
-async function call(path, body, signal) {
+var BUSY_RETRY_MS = 350;
+async function call(path, body, signal, isRetry = false) {
   const isForm = body instanceof FormData;
   const res = await fetch(`https://api.sarvam.ai${path}`, {
     method: "POST",
@@ -301,6 +368,11 @@ async function call(path, body, signal) {
     signal: AbortSignal.any([signal, AbortSignal.timeout(3e4)])
   });
   if (res.ok) return res;
+  if (!isRetry && (res.status === 429 || res.status >= 500)) {
+    await new Promise((done) => setTimeout(done, BUSY_RETRY_MS));
+    signal.throwIfAborted();
+    return call(path, body, signal, true);
+  }
   console.error(`[Sarvam] ${path} failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
   if (res.status === 401 || res.status === 403) throw new SarvamError("Sarvam rejected the API key. Check SARVAM_API_KEY in Render.");
   if (res.status === 402) throw new SarvamError("The Sarvam credit is used up. Add credit in the Sarvam dashboard.");
@@ -312,11 +384,11 @@ var TELECOM_TERMS = ["Airtel", "Jio", "Vi", "BSNL", "Vodafone", "Idea"];
 function keytermsFor(agent) {
   const text = [agent.greeting, agent.closing, agent.instructions, agent.knowledgeBase].join("\n");
   const count = /* @__PURE__ */ new Map();
-  const add = (word) => count.set(word, (count.get(word) ?? 0) + 1);
-  for (const [, word] of text.matchAll(/(?<=[a-z,\p{Script=Devanagari}] )([A-Z][a-z]+[A-Za-z]*)/gu)) add(word);
-  for (const [, word] of text.matchAll(new RegExp("(?<=\\p{Script=Devanagari} )([A-Za-z]{3,})", "gu"))) add(word);
-  const names = [...count].sort((a, b) => b[1] - a[1]).map(([word]) => word);
-  return [.../* @__PURE__ */ new Set([.../\bSIMs?\b/.test(text) ? TELECOM_TERMS : [], ...names])].filter((word) => word.length <= 64).slice(0, MAX_KEYTERMS);
+  const add = (word2) => count.set(word2, (count.get(word2) ?? 0) + 1);
+  for (const [, word2] of text.matchAll(/(?<=[a-z,\p{Script=Devanagari}] )([A-Z][a-z]+[A-Za-z]*)/gu)) add(word2);
+  for (const [, word2] of text.matchAll(new RegExp("(?<=\\p{Script=Devanagari} )([A-Za-z]{3,})", "gu"))) add(word2);
+  const names = [...count].sort((a, b) => b[1] - a[1]).map(([word2]) => word2);
+  return [.../* @__PURE__ */ new Set([.../\bSIMs?\b/.test(text) ? TELECOM_TERMS : [], ...names])].filter((word2) => word2.length <= 64).slice(0, MAX_KEYTERMS);
 }
 async function transcribe(audio, language, signal, format = "wav", keyterms = []) {
   const form = new FormData();
@@ -438,7 +510,7 @@ var SALES_EXAMPLES = {
     "Person: आमच्याकडे आधीच connections आहेत. You: हो का, छान. किती आहेत साधारण?",
     "Person: bill फार येतं हो. You: अरे बापरे, मग तर एकदा plan बघायलाच पाहिजे. महिन्याला साधारण किती येतं?",
     "Person: किती पैसे लागतील? You: ते किती connections हवेत त्यावर आहे. आमची team नीट हिशोब करून सांगेल. उद्या call केला तर चालेल?",
-    "Person: उद्या करा. You: हो हो, उद्या करतो आम्ही. किती वाजता बरं पडेल?",
+    "Person: उद्या करा. You: हो हो, उद्या करू आपण call. किती वाजता बरं पडेल?",
     "Person: नको, गरज नाही. You: बरं बरं, काही हरकत नाही. वेळ दिलात, thank you हं."
   ].join("\n"),
   "hi-IN": [
@@ -526,8 +598,11 @@ ${phoneRules(phone, agent.kind)}`] : [],
     [
       "How to talk. Follow this in every reply:",
       "If you repeat a number, a name or a time, say exactly what the person said. When someone gives a quantity, a date or a time, repeat it once, so that a mistake is noticed. If they correct you, use the new value.",
-      'Short answers are often misheard. If an answer does not fit your question, think of an answer that sounds like it and does fit, and check that one: "Airtel म्हणालात ना?" Never build on an answer that makes no sense, and never ask for the same thing more than twice.',
-      .../\bSIMs?\b/.test(agent.instructions + agent.greeting) ? ['Names of networks are often misheard: "18", "80", "एटी", "Agar" or "येते" is Airtel; "बी", "जी" or "V" is Vi; "जियो", "Geo" or "जीव" is Jio.'] : [],
+      'Use only what the person really said. Words such as "हं", "ते", "हो" or half a sentence do not answer a question about a name or a number. Then say that it did not come through clearly, and ask once more in simpler words. Never fill in an answer yourself.',
+      "If the person tells you something else than you asked, that matters more. React to it and go on from there. Ask for the same thing at most twice in the whole conversation, then leave it out.",
+      'If the person says no or "नको", or that they do not need it, do not ask the next question. Accept it and say goodbye.',
+      "Never state a fact that is not written above, such as where the office is, who works there, what something costs or how long it takes. Say that the team will tell them.",
+      .../\bSIMs?\b/.test(agent.instructions + agent.greeting) ? ["A note in brackets after an answer tells which network the person most likely said. Use that name without mentioning the note."] : [],
       "The first message in the conversation is your greeting. The person heard it. Your introduction, the company name and the fact that you are automated are done, even if the text above asks for them. Say them again only if the person asks who you are.",
       "First react to what the person just said, in a few words that show you understood it. If they asked something, answer that first.",
       "Then say or ask the one next thing that follows from their answer. Never ask something they have already answered, and never repeat a sentence you already said. If you must ask again, use different words.",
@@ -553,19 +628,23 @@ function normaliseHistory(history, greeting = "") {
   }
   return out;
 }
-function explainAnswers(messages, language) {
-  return messages.map((m, i) => {
+function explainAnswers(messages, { language, kind }) {
+  const note = turnNote(messages, kind, language);
+  const explained = messages.map((m, i) => {
     if (m.role !== "user") return m;
     const network = networkMeant(messages[i - 1]?.content ?? "", m.content);
     return { ...m, content: network ? `${m.content} (misheard, the person said "${network}")` : explainNumbers(m.content, language) };
   });
+  if (note) explained[explained.length - 1].content += `
+(Note for you, not said by the person: ${note})`;
+  return explained;
 }
 async function* replySentences(agent, history, signal, phone) {
   const res = await call(
     "/v2/chat/completions",
     {
       model: "sarvam-105b-conversations",
-      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent.language)],
+      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent)],
       temperature: 0.4,
       max_tokens: 400,
       stream: true
@@ -604,6 +683,9 @@ var OUT_BYTES_PER_MS = OUT_RATE * 2 / 1e3;
 var OUT_CHUNK_BYTES = 20 * OUT_BYTES_PER_MS;
 var PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3, endSilenceMs: 450 };
 var PADDING_SAMPLES = 0.4 * VOICE_SAMPLE_RATE;
+var JOIN_GAP_SAMPLES = 0.3 * VOICE_SAMPLE_RATE;
+var MAX_JOINED_SAMPLES = 25 * VOICE_SAMPLE_RATE;
+var CONTINUE_WITHIN_MS = 1500;
 var IDLE_MS = 1e4;
 var END_MARK = /\[END\]/gi;
 var PLAYBACK_GRACE_MS = 2500;
@@ -683,6 +765,12 @@ var AiPhoneCall = class {
   /** The name of the line that says that this is an automated call, once it was sent. */
   openingLine;
   turn = null;
+  /** What the customer said last, until the agent's answer to it was heard. */
+  unanswered = null;
+  /** When the answer to it started to play. */
+  answerStartedAt = 0;
+  /** What the agent was saying when it was interrupted. */
+  cutOff = [];
   idleMs = 0;
   idlePrompts = 0;
   failures = 0;
@@ -750,7 +838,7 @@ var AiPhoneCall = class {
       this.idlePrompts = 0;
       this.interrupt();
     }
-    if (utterance) void this.answer(utterance);
+    if (utterance) void this.answer(this.withEarlierPart(utterance));
     if (playing || this.turn || this.detector.isSpeaking) this.idleMs = 0;
     else this.idleMs += samples.length / VOICE_SAMPLE_RATE * 1e3;
     if (this.idleMs >= IDLE_MS) {
@@ -760,26 +848,60 @@ var AiPhoneCall = class {
       else void this.sayPhrase("idle");
     }
   }
+  /**
+   * People pause in the middle of a sentence. If the customer goes on before the answer has really begun, both parts
+   * belong together, and are recognised again as one.
+   */
+  withEarlierPart(utterance) {
+    const earlier = this.unanswered;
+    this.unanswered = null;
+    if (!earlier || earlier.sound.length + utterance.length > MAX_JOINED_SAMPLES) return utterance;
+    if (earlier.line) this.forget(earlier.line);
+    const joined = new Float32Array(earlier.sound.length + JOIN_GAP_SAMPLES + utterance.length);
+    joined.set(earlier.sound);
+    joined.set(utterance, earlier.sound.length + JOIN_GAP_SAMPLES);
+    return joined;
+  }
+  forget(line) {
+    const index = this.transcript.indexOf(line);
+    if (index >= 0) this.transcript.splice(index, 1);
+  }
   interrupt() {
     this.turn?.abort();
     this.turn = null;
+    const hasAnswered = this.answerStartedAt > 0 && (this.queued.length === 0 || Date.now() - this.answerStartedAt >= CONTINUE_WITHIN_MS);
+    const isContinuation = this.unanswered !== null && !hasAnswered;
+    if (!isContinuation) this.unanswered = null;
+    this.cutOff = isContinuation ? [] : this.queued.map((q) => q.line.content);
+    if (isContinuation) this.queued.forEach(({ line }) => this.forget(line));
     if (this.queued.length === 0) return;
     this.send({ event: "clearAudio", streamId: this.streamId });
-    for (const { line } of this.queued.slice(1)) this.transcript.splice(this.transcript.indexOf(line), 1);
+    for (const { line } of this.queued.slice(1)) this.forget(line);
     this.queued = [];
     this.playbackEndsAt = 0;
   }
   async answer(utterance) {
     const { agent, customerName } = this.options;
     const turn = this.beginTurn();
+    const unanswered = { sound: utterance };
+    this.unanswered = unanswered;
+    this.answerStartedAt = 0;
     try {
       const padded = new Float32Array(utterance.length + 2 * PADDING_SAMPLES);
       padded.set(utterance, PADDING_SAMPLES);
       const wav = Buffer.from(encodeWavBase64(padded), "base64");
       const heard = await transcribe(wav, agent.language, turn.signal, "wav", this.keyterms);
       if (turn.signal.aborted) return;
-      if (!heard) return this.endTurn(turn);
-      this.transcript.push({ role: "user", content: heard, at: (/* @__PURE__ */ new Date()).toISOString() });
+      if (!heard) {
+        this.unanswered = null;
+        const again = this.cutOff.join(" ");
+        this.cutOff = [];
+        if (again) await this.play(again, speakForPhone(again, agent, turn.signal), turn);
+        return this.endTurn(turn);
+      }
+      this.cutOff = [];
+      unanswered.line = { role: "user", content: heard, at: (/* @__PURE__ */ new Date()).toISOString() };
+      this.transcript.push(unanswered.line);
       let wantsToEnd = false;
       let sending = Promise.resolve();
       const history = this.transcript.map(({ role, content }) => ({ role, content }));
@@ -827,6 +949,7 @@ var AiPhoneCall = class {
         const line = { role: "assistant", content: text, at: (/* @__PURE__ */ new Date()).toISOString() };
         this.transcript.push(line);
         this.queued.push({ name, line });
+        this.answerStartedAt ||= Date.now();
       }
       this.playbackEndsAt = Math.max(Date.now(), this.playbackEndsAt) + pcm.length / OUT_BYTES_PER_MS;
       rest = Buffer.concat([rest, pcm]);

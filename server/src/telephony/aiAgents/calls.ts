@@ -7,7 +7,7 @@ import { scheduleSaveDatabase } from '../../data/persistence.ts';
 import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import type { GsmCallEnd, GsmLine } from '../dinstar/line.ts';
-import { freePorts } from '../dinstar/service.ts';
+import { connectorWarning, freePorts } from '../dinstar/service.ts';
 import { dinstarStore } from '../dinstar/store.ts';
 import { maskPhoneNumber, normalizeToE164 } from '../phone.ts';
 import type { TelephonyProvider } from '../provider.ts';
@@ -74,7 +74,7 @@ export class AiCalls {
   }
 
   /** Calls over an own SIM are in test, so only the Super Admin has them. `null` means that there is no gateway. */
-  gsmState(user: User): { gatewayId: string; blocker: string | null } | null {
+  gsmState(user: User): { gatewayId: string; blocker: string | null; warning: string | null } | null {
     const gateway = user.role === 'Super Admin' && this.gsm ? dinstarStore.gateways[0] : undefined;
     if (!gateway) return null;
     const blocker = !this.gsm!.isReady(gateway.id)
@@ -82,7 +82,7 @@ export class AiCalls {
       : freePorts(gateway.id).length === 0
         ? 'No SIM in the gateway is free and on the network.'
         : null;
-    return { gatewayId: gateway.id, blocker };
+    return { gatewayId: gateway.id, blocker, warning: blocker ? null : connectorWarning(gateway.id, this.gsm!.runsAi(gateway.id)) };
   }
 
   /** The number shown to the customer. Everyone except a Super Admin uses the number assigned to them. */

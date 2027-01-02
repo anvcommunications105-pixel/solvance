@@ -1,6 +1,7 @@
 /** Takes call orders from Solvance, places them through the gateway, and carries the sound between the two. */
 import { AiPhoneCall, isSarvamConfigured } from './ai-agent.mjs';
 import { halveRate } from './sip-phone.mjs';
+import { recordCall } from './test-sound.mjs';
 
 const samplesOf = (base64) => {
   const bytes = Buffer.from(base64, 'base64');
@@ -117,32 +118,42 @@ export class AiLine {
     if (this.calls.size > 0) return this.report({ type: 'ended', id, answered: false, code: 486, reason: 'Another call is running' });
     let closeAudio = () => undefined;
     let limit;
+    let rangAfter;
+    let saveSound;
+    const started = Date.now();
     let call;
     const on = {
-      ringing: () => this.report({ type: 'ringing', id }),
+      ringing: () => {
+        rangAfter = Math.round((Date.now() - started) / 1000);
+        this.report({ type: 'ringing', id });
+      },
       answered: () => {
         this.say('The call was answered');
         if (ai) {
           this.report({ type: 'answered', id });
           closeAudio = startLocalAgent(ai, call, (lines) => this.report({ type: 'transcript', id, lines }));
         } else closeAudio = connectServerAgent(`${this.base}/ai-media?token=${encodeURIComponent(token)}`, call, () => call.hangup());
+        if (process.env.SAVE_TEST_SOUND?.trim() === 'yes') saveSound = recordCall(call);
       },
       ended: ({ code, reason, answered }) => {
         clearTimeout(limit);
         this.calls.delete(id);
         const endReason = closeAudio();
         this.say(`The call ended: ${reason} (${code})`);
+        if (saveSound) this.say(`The sound of this test call was saved: ${saveSound()}`);
         this.report({ type: 'ended', id, answered, code, reason, ...(endReason ? { endReason } : {}) });
       },
     };
-    on.stats = (s) =>
-      this.say(
-        `Sound report: ${s.gaps} gaps in the speech (longest ${s.longestGapMs} ms), packets at most ${s.latestMs} ms late, ${s.lost} of ${s.received + s.lost} packets lost from the phone, ` +
+    on.stats = (s) => {
+      const text =
+        `Sound report: rang after ${rangAfter ?? '?'} s, ${s.gaps} gaps in the speech (longest ${s.longestGapMs} ms), packets at most ${s.latestMs} ms late, ${s.lost} of ${s.received + s.lost} packets lost from the phone, ` +
           `agent cut short ${call?.cutShort ?? 0} times, customer ${s.customerDb} dB, noise ${s.noiseDb} dB, ` +
           (s.echo
             ? `echo after ${s.echo.delayMs} ms at ${s.echo.strengthDb} dB (${s.echo.likeness}% sure), ${s.echo.silenced} pieces silenced`
-            : 'no echo found'),
-      );
+            : 'no echo found');
+      this.say(text);
+      this.report({ type: 'sound', id, text });
+    };
     try {
       this.say('Calling through the gateway');
       call = await this.phone.dial(to, on);

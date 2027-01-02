@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bot, Phone, PhoneOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Primitives';
-import { AgentSelect, CallLine, lineBlocker, LineSelect, useCallableAgents } from '@/features/telephony/AgentSelect';
+import { AgentSelect, CallLine, lineBlocker, LineSelect, LineWarning, useCallableAgents } from '@/features/telephony/AgentSelect';
 import { CallDetails, STATUS, useAiCall } from '@/features/telephony/CallWithAi';
 import { normalizePhoneToE164 } from '@/store/useTelephonyStore';
 import { DialKeypad, DialNumberInput } from './DialPad';
@@ -104,6 +104,7 @@ export function AiSoftphonePanel({ phone, onPhoneChange, large }: { phone: strin
           This person has agreed to an automated call. The call text is saved for admins of this agency.
         </label>
         {errorNote}
+        <LineWarning line={line} setup={setup} />
         <Button
           type="submit"
           className="min-h-[46px] w-full rounded-xl text-sm font-semibold shadow-sm"

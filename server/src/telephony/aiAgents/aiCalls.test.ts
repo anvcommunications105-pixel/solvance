@@ -32,6 +32,8 @@ describe('AI phone calls through Vobiz', () => {
   let replies: string[];
   let summary: { summary: string; outcome: string | null; evidence: string | null };
   let prompts: string[];
+  let hears: string;
+  const heardSeconds: number[] = [];
   const placeCall = vi.fn();
   const hangup = vi.fn(async () => undefined);
   const saved = { compliance: { ...telephonyStore.compliance }, wallet: telephonyStore.walletBalanceInr, numbers: telephonyStore.numbers };
@@ -51,6 +53,7 @@ describe('AI phone calls through Vobiz', () => {
     aiAgentStore.calls = [];
     replies = [];
     prompts = [];
+    hears = 'Yes, speaking';
     summary = { summary: 'The customer agreed to pay.', outcome: 'PTP', evidence: 'Yes' };
     placeCall.mockReset().mockImplementation(async (input: { from: string; to: string }) => {
       const record = {
@@ -69,7 +72,10 @@ describe('AI phone calls through Vobiz', () => {
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       if (!String(url).startsWith('https://api.sarvam.ai')) return realFetch(url, init);
       if (url.includes('text-to-speech')) return Response.json({ audios: [Buffer.alloc(8000).toString('base64')] });
-      if (url.includes('speech-to-text')) return Response.json({ transcript: 'Yes, speaking' });
+      if (url.includes('speech-to-text')) {
+        heardSeconds.push(((init.body as FormData).get('file') as File).size / 32_000);
+        return Response.json({ transcript: hears });
+      }
       const body = JSON.parse(String(init.body));
       if (!body.stream) return Response.json({ choices: [{ message: { content: JSON.stringify(summary) } }] });
       prompts.push(body.messages[0].content);
@@ -169,9 +175,55 @@ describe('AI phone calls through Vobiz', () => {
     phone.confirmPlayback = false;
     phone.speak();
     await until(() => expect(call.transcript).toHaveLength(5));
+    // Speech right at the start of the answer would count as the rest of the customer's sentence.
+    await new Promise((r) => setTimeout(r, 1550));
     phone.media(12000, 600);
     await until(() => expect(phone.received.at(-1)).toEqual({ event: 'clearAudio', streamId: 's1' }));
     expect(said(call).at(-1)).toBe('assistant: This is the first sentence.');
+  });
+
+  it('joins a sentence that the customer said with a pause in it', async () => {
+    const { call, phone } = await answered();
+    await until(() => expect(call.transcript).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    heardSeconds.length = 0;
+    phone.confirmPlayback = false;
+    phone.speak();
+    await until(() => expect(call.transcript).toHaveLength(4));
+    phone.speak();
+    await until(() => expect(heardSeconds).toHaveLength(2));
+    await until(() => expect(call.transcript).toHaveLength(4));
+    // One answer to one sentence, recognised again from both parts.
+    expect(said(call).filter((l) => l.startsWith('user'))).toHaveLength(1);
+    expect(heardSeconds[1]).toBeGreaterThan(heardSeconds[0] * 1.5);
+  });
+
+  it('takes what is said after a finished answer as something new', async () => {
+    const { call, phone } = await answered();
+    await until(() => expect(call.transcript).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    heardSeconds.length = 0;
+    phone.speak();
+    await until(() => expect(call.transcript).toHaveLength(4));
+    await new Promise((r) => setTimeout(r, 50));
+    phone.speak();
+    await until(() => expect(call.transcript).toHaveLength(6));
+    expect(heardSeconds[1]).toBeCloseTo(heardSeconds[0], 0);
+  });
+
+  it('goes on talking when it was interrupted by a noise', async () => {
+    replies = ['This is a long answer.'];
+    const { call, phone } = await answered();
+    await until(() => expect(call.transcript).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    phone.confirmPlayback = false;
+    phone.speak();
+    await until(() => expect(call.transcript).toHaveLength(4));
+    await new Promise((r) => setTimeout(r, 1550));
+    hears = '';
+    phone.media(12000, 600);
+    phone.media(0, 900);
+    await until(() => expect(said(call).filter((l) => l === 'assistant: This is a long answer.')).toHaveLength(2));
   });
 
   it('does not let the customer talk over the automated call notice', async () => {

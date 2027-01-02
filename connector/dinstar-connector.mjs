@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { AiLine } from './ai-line.mjs';
 import { SipPhone } from './sip-phone.mjs';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const PORT_INFO = '/api/get_port_info?info_type=type,number,reg,callstate,signal';
 const TIMEOUT_MS = 8000;
 const PRIVATE = /^(127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
