@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { AiLine } from './ai-line.mjs';
 import { SipPhone } from './sip-phone.mjs';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const PORT_INFO = '/api/get_port_info?info_type=type,number,reg,callstate,signal';
 const TIMEOUT_MS = 8000;
 const PRIVATE = /^(127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
@@ -142,6 +142,12 @@ async function main() {
       localIp,
       localPort: Number(process.env.LOCAL_SIP_PORT) || 5060,
     });
+    try {
+      // Other programs must not hold up the sound of a call.
+      os.setPriority(os.constants.priority.PRIORITY_HIGH);
+    } catch {
+      // Calls also work without it.
+    }
     try {
       await phone.open();
       const line = new AiLine({ solvance, key, phone, say: (text) => console.log(`${new Date().toLocaleTimeString()}  ${text}`) });

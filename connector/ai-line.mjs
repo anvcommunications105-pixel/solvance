@@ -23,7 +23,10 @@ function connectAudio(url, call, onClose) {
     const message = JSON.parse(data);
     if (message.event === 'playAudio') call.play(toPhoneRate(samplesOf(message.media.payload)));
     else if (message.event === 'checkpoint') call.mark(message.name);
-    else if (message.event === 'clearAudio') call.clear();
+    else if (message.event === 'clearAudio') {
+      call.cutShort = (call.cutShort ?? 0) + 1;
+      call.clear();
+    }
     else if (message.event === 'stop') call.hangup();
   };
   socket.onclose = onClose;
@@ -81,11 +84,11 @@ export class AiLine {
     if (this.calls.size > 0) return this.report({ type: 'ended', id, answered: false, code: 486, reason: 'Another call is running' });
     let closeAudio = () => undefined;
     let limit;
+    let call;
     const on = {
       ringing: () => this.report({ type: 'ringing', id }),
       answered: () => {
         this.say('The call was answered');
-        const call = this.calls.get(id);
         closeAudio = connectAudio(`${this.base}/ai-media?token=${encodeURIComponent(token)}`, call, () => call.hangup());
       },
       ended: ({ code, reason, answered }) => {
@@ -96,9 +99,14 @@ export class AiLine {
         this.report({ type: 'ended', id, answered, code, reason });
       },
     };
+    on.stats = (s) =>
+      this.say(
+        `Sound report: ${s.gaps} gaps in the speech, packets at most ${s.latestMs} ms late, ${s.lost} of ${s.received + s.lost} packets lost from the phone, ` +
+          `agent cut short ${call?.cutShort ?? 0} times, customer ${s.customerDb} dB, noise ${s.noiseDb} dB, echo ${s.echoDb} dB`,
+      );
     try {
       this.say('Calling through the gateway');
-      const call = await this.phone.dial(to, on);
+      call = await this.phone.dial(to, on);
       this.calls.set(id, call);
       limit = setTimeout(() => call.hangup(), Math.min(Number(maxSec) || 300, 1900) * 1000);
     } catch (err) {

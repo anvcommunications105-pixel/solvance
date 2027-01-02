@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
 import { AiLine } from '../../../../connector/ai-line.mjs';
 // @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
-import { decodeAlaw, decodeMulaw, encodeAlaw, encodeMulaw, halveRate, parseSip, SipPhone } from '../../../../connector/sip-phone.mjs';
+import { decodeAlaw, decodeMulaw, encodeAlaw, encodeMulaw } from '../../../../connector/g711.mjs';
+// @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
+import { playout } from '../../../../connector/playout.mjs';
+// @ts-expect-error The connector is plain JavaScript, so that it runs without a build.
+import { halveRate, parseSip, SipPhone } from '../../../../connector/sip-phone.mjs';
 import type { User } from '../../types';
 import { AiCalls } from '../aiAgents/calls';
 import { AiVoiceAgent, aiAgentStore } from '../aiAgents/store';
@@ -31,6 +35,7 @@ class FakeGateway {
   readonly sip = dgram.createSocket('udp4');
   readonly rtp = dgram.createSocket('udp4');
   heardLoud = 0;
+  readonly arrivals: number[] = [];
   behaviour: 'answer' | 'busy' | 'ring' = 'answer';
   invited = '';
   private peer: { port: number; address: string } | null = null;
@@ -39,6 +44,7 @@ class FakeGateway {
   async open() {
     for (const s of [this.sip, this.rtp]) await new Promise<void>((done) => s.bind(0, '127.0.0.1', done));
     this.rtp.on('message', (p) => {
+      this.arrivals.push(performance.now());
       if (Math.abs(decodeAlaw(p[40])) > 500) this.heardLoud += 1;
     });
     this.sip.on('message', (data, from) => {
@@ -127,8 +133,29 @@ describe('sound for the phone line', () => {
       expect(Math.abs(out.length - 3200)).toBeLessThan(20);
       return Math.max(...out.slice(200).map(Math.abs));
     };
-    expect(level(1000)).toBeGreaterThan(9000);
-    expect(level(6000)).toBeLessThan(300);
+    // 1.5 times louder, as the phone line needs it.
+    expect(level(1000)).toBeGreaterThan(13_500);
+    expect(level(1000)).toBeLessThan(16_000);
+    expect(level(6000)).toBeLessThan(450);
+  });
+
+  it('waits for a small reserve, plays without holes and counts the ones it cannot avoid', () => {
+    const queue = playout();
+    const piece = (n: number) => new Int16Array(n).fill(1000);
+    queue.play(piece(160));
+    expect(queue.next(160, 1).samples).toBeNull();
+    queue.play(piece(1100));
+    for (let i = 0; i < 7; i++) expect(queue.next(160, 21 + i * 20).samples[0]).toBe(1000);
+    // The rest is late: a hole, then a new reserve. A short last piece plays as soon as its end is known.
+    queue.next(160, 161);
+    expect(queue.gaps()).toBe(1);
+    queue.play(piece(100));
+    expect(queue.next(160, 181).samples).toBeNull();
+    queue.mark('end');
+    const last = queue.next(160, 201);
+    expect([last.samples[99], last.samples[100], last.markers]).toEqual([1000, 0, ['end']]);
+    expect(queue.gaps()).toBe(1);
+    expect(queue.isSpeaking()).toBe(false);
   });
 });
 

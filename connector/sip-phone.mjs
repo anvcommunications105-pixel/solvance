@@ -4,52 +4,14 @@
  */
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
+import { Worker } from 'node:worker_threads';
+import { CODECS } from './g711.mjs';
 
 const RING_LIMIT_MS = 60_000;
 const NO_RESPONSE_MS = 16_000;
-const FRAME_SAMPLES = 160;
-const FRAME_MS = 20;
-const SILENCE_PCMA = 0xd5;
-const SILENCE_PCMU = 0xff;
 const AGENT = 'Solvance-Connector';
 
 const id = (bytes = 8) => crypto.randomBytes(bytes).toString('hex');
-
-export function encodeAlaw(sample) {
-  let s = sample;
-  const sign = s >= 0 ? 0x80 : 0;
-  if (s < 0) s = -s - 1;
-  s = Math.min(32767, s) >> 3;
-  let out;
-  if (s < 32) out = s >> 1;
-  else {
-    const exponent = 31 - Math.clz32(s) - 4;
-    out = (exponent << 4) | ((s >> exponent) & 0x0f);
-  }
-  return (out | sign) ^ 0x55;
-}
-export function decodeAlaw(byte) {
-  const v = byte ^ 0x55;
-  const exponent = (v >> 4) & 7;
-  const mantissa = v & 0x0f;
-  const s = exponent === 0 ? (mantissa << 4) + 8 : ((mantissa << 4) + 0x108) << (exponent - 1);
-  return v & 0x80 ? s : -s;
-}
-export function encodeMulaw(sample) {
-  const sign = sample < 0 ? 0x80 : 0;
-  const s = Math.min(32635, Math.abs(sample)) + 0x84;
-  const exponent = 31 - Math.clz32(s) - 7;
-  return ~(sign | (exponent << 4) | ((s >> (exponent + 3)) & 0x0f)) & 0xff;
-}
-export function decodeMulaw(byte) {
-  const v = ~byte & 0xff;
-  const s = (((v & 0x0f) << 3) + 0x84) << ((v & 0x70) >> 4);
-  return v & 0x80 ? 0x84 - s : s - 0x84;
-}
-const CODECS = {
-  8: { name: 'PCMA', encode: encodeAlaw, decode: decodeAlaw, silence: SILENCE_PCMA },
-  0: { name: 'PCMU', encode: encodeMulaw, decode: decodeMulaw, silence: SILENCE_PCMU },
-};
 
 export function parseSip(text) {
   const split = text.indexOf('\r\n\r\n');
@@ -94,7 +56,8 @@ const bind = (socket, port, address) =>
     });
   });
 
-/** One outgoing call. `on` gets ringing(), answered(), audio(Int16Array at 8 kHz), marker(name) and ended({code, reason, answered}). */
+/** One outgoing call. `on` gets ringing(), answered(), audio(Int16Array at 8 kHz), marker(name),
+ * ended({code, reason, answered}) and, after an answered call, stats(). */
 class Call {
   constructor(phone, to, on) {
     Object.assign(this, { phone, to, on });
@@ -105,7 +68,6 @@ class Call {
     this.target = `sip:${to}@${phone.host}:${phone.port}`;
     this.cseq = 1;
     this.state = 'calling';
-    this.queue = [];
     this.timers = new Set();
   }
 
@@ -118,25 +80,23 @@ class Call {
   }
 
   async start() {
-    this.rtp = dgram.createSocket('udp4');
-    for (let tries = 0; ; tries++) {
-      try {
-        await bind(this.rtp, 41_000 + 2 * crypto.randomInt(500), this.phone.localIp);
-        break;
-      } catch (err) {
-        if (tries === 9) throw err;
-        this.rtp = dgram.createSocket('udp4');
-      }
-    }
-    this.rtp.on('error', () => undefined);
-    this.rtp.on('message', (packet, from) => this.receiveRtp(packet, from));
+    this.sound = new Worker(new URL('./rtp-worker.mjs', import.meta.url), { workerData: { localIp: this.phone.localIp } });
+    const soundPort = await new Promise((resolve, reject) => {
+      this.sound.once('error', reject);
+      this.sound.once('message', ({ port, failed }) => (port ? resolve(port) : reject(new Error(`No port for the sound (${failed})`))));
+    });
+    this.sound.on('message', ({ audio, marker, stats }) => {
+      if (audio) this.on.audio?.(audio);
+      else if (marker !== undefined) this.on.marker?.(marker);
+      else if (stats && this.answeredAt) this.on.stats?.(stats);
+    });
     this.sdp = [
       'v=0',
       `o=- ${Date.now()} 1 IN IP4 ${this.phone.localIp}`,
       's=call',
       `c=IN IP4 ${this.phone.localIp}`,
       't=0 0',
-      `m=audio ${this.rtp.address().port} RTP/AVP 8 0`,
+      `m=audio ${soundPort} RTP/AVP 8 0`,
       'a=rtpmap:8 PCMA/8000',
       'a=rtpmap:0 PCMU/8000',
       'a=ptime:20',
@@ -213,7 +173,7 @@ class Call {
       this.failure = 'The gateway offered call audio that cannot be used. It needs G.711.';
       return this.hangup();
     }
-    this.startAudio();
+    this.sound.postMessage({ media: this.media });
     this.on.answered?.();
   }
 
@@ -224,7 +184,11 @@ class Call {
       this.finish(200, 'The customer hung up');
     } else if (message.method === 'INVITE') {
       // The gateway checks or changes a running call.
-      this.media = parseSdp(message.body, this.phone.host) ?? this.media;
+      const media = parseSdp(message.body, this.phone.host);
+      if (media?.host === this.phone.host && this.answeredAt) {
+        this.media = media;
+        this.sound.postMessage({ media });
+      }
       this.phone.reply(message, 200, 'OK', this.sdp);
     } else if (message.method !== 'ACK') this.phone.reply(message, 200, 'OK');
   }
@@ -256,73 +220,22 @@ class Call {
     if (this.state === 'ended') return;
     this.state = 'ended';
     this.timers.forEach(clearTimeout);
-    clearInterval(this.pacer);
-    this.rtp.close();
+    this.sound.postMessage({ close: true });
     // Late messages about this call are still answered for a while.
     setTimeout(() => this.phone.calls.delete(this.callId), 32_000).unref();
     this.on.ended?.({ code, reason, answered: Boolean(this.answeredAt) });
   }
 
-  startAudio() {
-    let sequence = crypto.randomInt(0xffff);
-    let timestamp = crypto.randomInt(0x7fffffff);
-    const source = crypto.randomInt(0x7fffffff);
-    const started = performance.now();
-    let sent = 0;
-    // Timers on Windows are not exact, so the number of frames follows the clock.
-    this.pacer = setInterval(() => {
-      const due = Math.floor((performance.now() - started) / FRAME_MS) + 1;
-      if (due - sent > 25) sent = due - 1;
-      for (; sent < due; sent++) {
-        const packet = Buffer.alloc(12 + FRAME_SAMPLES);
-        packet[0] = 0x80;
-        packet[1] = this.media.payload | (sent === 0 ? 0x80 : 0);
-        packet.writeUInt16BE(sequence++ & 0xffff, 2);
-        packet.writeUInt32BE(timestamp >>> 0, 4);
-        packet.writeUInt32BE(source, 8);
-        timestamp += FRAME_SAMPLES;
-        this.fillFrame(packet.subarray(12));
-        this.rtp.send(packet, this.media.port, this.media.host);
-      }
-    }, 10);
-  }
-
-  fillFrame(frame) {
-    const codec = CODECS[this.media.payload];
-    let at = 0;
-    while (at < frame.length && this.queue.length > 0) {
-      const next = this.queue[0];
-      if (next.marker !== undefined) {
-        this.queue.shift();
-        this.on.marker?.(next.marker);
-        continue;
-      }
-      while (at < frame.length && next.at < next.samples.length) frame[at++] = codec.encode(next.samples[next.at++]);
-      if (next.at >= next.samples.length) this.queue.shift();
-    }
-    frame.fill(codec.silence, at);
-  }
-
-  receiveRtp(packet, from) {
-    if (!this.media || from.address !== this.media.host || packet.length < 13 || packet[0] >> 6 !== 2) return;
-    const codec = CODECS[packet[1] & 0x7f];
-    if (!codec) return;
-    let start = 12 + (packet[0] & 0x0f) * 4;
-    if (packet[0] & 0x10) start += 4 + packet.readUInt16BE(start + 2) * 4;
-    const end = packet[0] & 0x20 ? packet.length - packet[packet.length - 1] : packet.length;
-    if (start < end) this.on.audio?.(Int16Array.from(packet.subarray(start, end), codec.decode));
-  }
-
   /** Samples at 8 kHz, played after what is already waiting. */
   play(samples) {
-    if (samples.length > 0) this.queue.push({ samples, at: 0 });
+    this.sound.postMessage({ play: samples });
   }
   /** `marker(name)` is called when everything before it has been played. */
   mark(name) {
-    this.queue.push({ marker: name });
+    this.sound.postMessage({ mark: name });
   }
   clear() {
-    this.queue = [];
+    this.sound.postMessage({ clear: true });
   }
 }
 
@@ -397,6 +310,13 @@ const LOW_PASS = Array.from({ length: TAPS }, (_, i) => {
   return sinc * (0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (TAPS - 1)));
 });
 
+/** Brings the speech to the usual loudness of a phone call. Peaks are rounded off instead of cut. */
+function louder(v) {
+  const x = (v * 1.5) / 32768;
+  const size = Math.abs(x);
+  return Math.round(Math.sign(x) * (size < 0.6 ? size : 0.6 + 0.35 * Math.tanh((size - 0.6) / 0.35)) * 32767);
+}
+
 /** Turns a stream of 16 kHz samples into 8 kHz. */
 export function halveRate() {
   let past = new Int16Array(TAPS - 1);
@@ -409,7 +329,7 @@ export function halveRate() {
     for (; at + TAPS <= all.length; at += 2) {
       let sum = 0;
       for (let k = 0; k < TAPS; k++) sum += all[at + k] * LOW_PASS[k];
-      out.push(Math.max(-32768, Math.min(32767, Math.round(sum))));
+      out.push(louder(sum));
     }
     past = all.slice(at);
     return Int16Array.from(out);
