@@ -131,7 +131,7 @@ describe('AI voice agent configuration', () => {
     const sales = buildSystemPrompt(agent, phone);
     expect(sales).toContain('a good time for a callback');
     expect(sales).toContain('Never ask for a password, OTP');
-    expect(sales).not.toMatch(/You cannot book callbacks|a loan, a debt|पैसे/);
+    expect(sales).not.toMatch(/You cannot book callbacks|a loan, a debt|पैसे भरलेत/);
     const collection = buildSystemPrompt({ ...agent, kind: undefined }, phone);
     expect(collection).toContain('You cannot book callbacks');
     for (const prompt of [sales, collection]) {

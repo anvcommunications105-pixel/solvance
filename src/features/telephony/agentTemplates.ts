@@ -113,7 +113,7 @@ export const READY_AGENTS: ReadyAgent[] = [
   { name: 'Nilesh', spokenName: 'निलेश', language: 'mr-IN', voiceGender: 'male', voice: 'ratan', purpose: 'reminder' },
   { name: 'Ishita', spokenName: 'इशिता', language: 'mr-IN', voiceGender: 'female', voice: 'ishita', purpose: 'promise' },
   { name: 'Ritu', spokenName: 'रितू', language: 'mr-IN', voiceGender: 'female', voice: 'ritu', purpose: 'feedback' },
-  { name: 'Prajakta', spokenName: 'प्राजक्ता', language: 'mr-IN', voiceGender: 'female', voice: 'priya', purpose: 'sales' },
+  { name: 'Prajakta', spokenName: 'प्राजक्ता', language: 'mr-IN', voiceGender: 'female', voice: 'ritu', purpose: 'sales' },
   { name: 'Priya', spokenName: 'प्रिया', language: 'hi-IN', voiceGender: 'female', voice: 'priya', purpose: 'reminder' },
   { name: 'Ashutosh', spokenName: 'आशुतोष', language: 'hi-IN', voiceGender: 'male', voice: 'ashutosh', purpose: 'promise' },
   { name: 'Shubh', spokenName: 'शुभ', language: 'hi-IN', voiceGender: 'male', voice: 'shubh', purpose: 'feedback' },

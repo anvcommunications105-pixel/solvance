@@ -214,10 +214,22 @@ function phoneRules({ customerName }: PhoneContext, kind: AiVoiceAgent['kind']):
 
 /** How people really talk on the phone, in each language. */
 const SPEAKING_STYLE: Record<AiVoiceAgent['language'], string> = {
-  'mr-IN':
-    'Use everyday spoken Marathi, as in a friendly phone call in Maharashtra: "बरं", "अच्छा", "हो का", "काही हरकत नाही". Use the English words people use, such as payment, EMI, message, written in English letters. Avoid bookish words such as "देयक", "क्रमांक", "उपलब्ध", "क्षमस्व", "कृपया".',
-  'hi-IN':
-    'Use everyday spoken Hindi, as in a friendly phone call: "अच्छा", "जी", "कोई बात नहीं". Use the English words people use, such as payment, EMI, message, written in English letters. Avoid bookish words such as "भुगतान", "उपलब्ध", "कृपया".',
+  'mr-IN': [
+    'Speak the everyday Marathi of a friendly person from Maharashtra on the phone, never written or official Marathi.',
+    'Use the short spoken forms: "बोलतेय", "करायचंय", "सांगायचं होतं", "काय म्हणता", "जमेल का", "चालेल का", "बघा", "म्हणजे". Say "तुमच्याकडे", not "आपल्याकडे"; "आत्ता", not "सध्या"; "किती लागतील", not "किती आवश्यकता आहे"; "लिहून घेते", not "नोंदवून घेते".',
+    'Now and then start with a small natural reaction, a different one each time: "हो हो", "अच्छा", "असं का", "बरं बरं", "हं", "बरोबर आहे". Not in every reply, and never "समजलं".',
+    'Use only the English words that everyone uses, in English letters: network, bill, plan, team, call, time, problem, office. Everything else is Marathi.',
+    'Never use bookish words such as "देयक", "क्रमांक", "उपलब्ध", "क्षमस्व", "कृपया", "आवश्यकता", "संपर्क साधणे", "समाधानी", "सोयीची वेळ", "ऐकून वाईट वाटलं".',
+    'The grammar must be right: "आमची team सांगेल", not "आमच्या team सांगू शकतील". Say numbers and times in Marathi words: "चाळीस", "अकरा वाजता".',
+  ].join(' '),
+  'hi-IN': [
+    'Speak the everyday Hindi of a friendly person on the phone, never written or official Hindi.',
+    'Use the short spoken forms: "बता दीजिए", "हो जाएगा", "चलेगा ना", "देखिए", "मतलब". Say "अभी", not "वर्तमान में"; "कितने चाहिए", not "कितनी आवश्यकता है"; "लगभग", not "roughly".',
+    'Now and then start with a small natural reaction, a different one each time: "अच्छा", "हाँ हाँ", "अरे", "सही बात है", "ठीक है". Not in every reply.',
+    'Use only the English words that everyone uses, in English letters: network, bill, plan, team, call, time, problem, office. Everything else is Hindi.',
+    'Never use bookish words such as "भुगतान", "उपलब्ध", "कृपया", "आवश्यकता", "संपर्क करना", "संतुष्ट", "सुविधाजनक समय".',
+    'Say numbers and times in Hindi words: "चालीस", "ग्यारह बजे".',
+  ].join(' '),
   'en-IN': 'Use relaxed everyday Indian English with contractions, such as "okay", "no problem", "I see".',
 };
 
@@ -225,15 +237,20 @@ const SPEAKING_STYLE: Record<AiVoiceAgent['language'], string> = {
 const SALES_EXAMPLES: Record<AiVoiceAgent['language'], string> = {
   'mr-IN': [
     'Examples of the tone only. Do not copy the content:',
-    'Person: सध्या मी कामात आहे. You: अच्छा, काही हरकत नाही. मग साधारण किती वाजता फोन केला तर चालेल?',
-    'Person: आमच्याकडे आधीच connections आहेत. You: हो का, छान. साधारण किती connections आहेत तुमच्याकडे?',
-    'Person: नको, गरज नाही. You: बरं, काही हरकत नाही. वेळ दिल्याबद्दल thank you.',
+    'Person: आत्ता कामात आहे मी. You: अच्छा, कामात आहात का? मग कधी call करू, दुपारी चालेल का?',
+    'Person: आमच्याकडे आधीच connections आहेत. You: हो का, छान. किती आहेत साधारण?',
+    'Person: bill फार येतं हो. You: अरे बापरे, मग तर एकदा plan बघायलाच पाहिजे. महिन्याला साधारण किती येतं?',
+    'Person: किती पैसे लागतील? You: ते किती connections हवेत त्यावर आहे. आमची team नीट हिशोब करून सांगेल. उद्या call केला तर चालेल?',
+    'Person: उद्या करा. You: हो हो, उद्या करतो आम्ही. किती वाजता बरं पडेल?',
+    'Person: नको, गरज नाही. You: बरं बरं, काही हरकत नाही. वेळ दिलात, thank you हं.',
   ].join('\n'),
   'hi-IN': [
     'Examples of the tone only. Do not copy the content:',
-    'Person: अभी मैं busy हूँ. You: अच्छा, कोई बात नहीं. फिर किस time पर call करना ठीक रहेगा?',
-    'Person: हमारे पास पहले से connections हैं. You: अच्छा, बढ़िया. कितने connections हैं आपके पास?',
-    'Person: नहीं, ज़रूरत नहीं है. You: जी, कोई बात नहीं. समय देने के लिए thank you.',
+    'Person: अभी मैं काम में हूँ. You: अच्छा, काम में हैं? तो कब call करूँ, दोपहर में चलेगा?',
+    'Person: हमारे पास पहले से connections हैं. You: अच्छा, बढ़िया. कितने होंगे लगभग?',
+    'Person: bill बहुत आता है. You: अरे, फिर तो एक बार plan देखना ही चाहिए. महीने का कितना आ जाता है?',
+    'Person: कितने पैसे लगेंगे? You: देखिए, वो connections पर है. हमारी team ठीक से हिसाब करके बता देगी. कल call कर लें?',
+    'Person: नहीं, ज़रूरत नहीं है. You: कोई बात नहीं. Time दिया आपने, thank you.',
   ].join('\n'),
   'en-IN': [
     'Examples of the tone only. Do not copy the content:',
