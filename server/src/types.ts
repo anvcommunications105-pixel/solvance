@@ -888,7 +888,7 @@ export interface FieldWorkSummary {
 export type VoiceProviderRoute = 'vobiz' | 'jiobusiness_sip';
 export type VoiceIdentityState = 'pending_provider_setup' | 'ready_for_test' | 'active';
 export type CallbackVerificationStatus = 'unverified' | 'otp_pending' | 'verified_otp' | 'verified_manual';
-export type VoiceCallPurpose = 'collections' | 'reminder' | 'regulated_1600' | 'service' | 'test';
+export type VoiceCallPurpose = 'collections' | 'reminder' | 'regulated_1600' | 'service' | 'sales' | 'test';
 export type VoiceCallLegType = 'outbound_ai' | 'human_transfer' | 'inbound_forwarded' | 'outbound_agent';
 export type VoiceCostSource = 'provider_actual' | 'estimate' | 'unavailable';
 

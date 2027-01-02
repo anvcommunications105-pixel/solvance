@@ -17,6 +17,7 @@ const text = (max: number) => z.string().trim().max(max).default('');
 
 const agentSchema = z.object({
   name: z.string().trim().min(2).max(80),
+  kind: z.enum(['collection', 'sales']).default('collection'),
   language: z.enum(['mr-IN', 'hi-IN', 'en-IN']),
   voiceGender: z.enum(['female', 'male']),
   voice: z
@@ -25,17 +26,54 @@ const agentSchema = z.object({
     .transform(speakerOf)
     .refine((id) => !id || VOICES.some((v) => v.id === id)),
   speechRate: z.number().min(0.5).max(2).default(1),
-  objective: text(500),
-  instructions: text(8000),
-  greeting: z.string().trim().min(1).max(1000),
-  closing: text(1000),
-  knowledgeBase: text(20000),
-  rules: text(4000),
-  transferRules: text(2000),
-  followUpRules: text(2000),
-  outcomes: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  objective: text(3000),
+  instructions: text(20000),
+  // Sarvam speaks at most 2,500 characters at once.
+  greeting: z.string().trim().min(1).max(2000),
+  closing: text(2000),
+  knowledgeBase: text(30000),
+  rules: text(10000),
+  transferRules: text(5000),
+  followUpRules: text(5000),
+  outcomes: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
   maxDurationMin: z.number().int().min(1).max(30).default(5),
 });
+
+/** The names that the form uses. */
+const FIELD_LABELS: Record<string, string> = {
+  name: 'Agent name',
+  kind: 'Type of call',
+  language: 'Language',
+  voiceGender: 'Voice',
+  voice: 'Voice',
+  speechRate: 'Speech rate',
+  objective: 'Conversation objective',
+  instructions: 'Instructions',
+  greeting: 'Greeting',
+  closing: 'Closing message',
+  knowledgeBase: 'Knowledge base',
+  rules: 'Conversation rules',
+  transferRules: 'When to transfer to a person',
+  followUpRules: 'Follow-up rules',
+  outcomes: 'Call outcomes',
+  maxDurationMin: 'Maximum call minutes',
+};
+
+/** Says which field is wrong and what to change. */
+function explainProblem({ issues: [issue] }: z.ZodError): string {
+  const key = String(issue.path[0] ?? '');
+  const label = FIELD_LABELS[key] ?? 'The form';
+  if (issue.code === 'too_big') {
+    if (issue.type === 'number') return `${label}: the highest value is ${issue.maximum}.`;
+    if (issue.type === 'array') return `${label}: at most ${issue.maximum} are possible.`;
+    return `${label} is too long. At most ${Number(issue.maximum).toLocaleString('en-IN')} characters are possible${key === 'outcomes' ? ' for each one' : ''}.`;
+  }
+  if (issue.code === 'too_small') {
+    if (issue.type === 'number') return `${label}: the lowest value is ${issue.minimum}.`;
+    return Number(issue.minimum) > 1 ? `${label} needs at least ${issue.minimum} characters.` : `${label} is empty. Please fill it in.`;
+  }
+  return `${label} is missing or not valid.`;
+}
 
 /** 30 seconds of 16 kHz mono WAV, as base64. */
 const MAX_AUDIO_BASE64 = 1_300_000;
@@ -125,7 +163,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
     const user = res.locals.user as User;
     const parsed = agentSchema.safeParse(req.body);
     const agencyId = user.role === 'Super Admin' ? String(req.body?.agencyId || '') : user.agencyId;
-    if (!parsed.success) return void res.status(400).json({ error: 'A name and a greeting are required' });
+    if (!parsed.success) return void res.status(400).json({ error: explainProblem(parsed.error) });
     if (!agencyId || !mockDb.agencies.some((a) => a.id === agencyId && !a.deletedAt)) {
       return void res.status(400).json({ error: 'Choose the agency for this agent' });
     }
@@ -147,7 +185,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
     const agent = aiAgentStore.agents.find((a) => a.id === req.params.id && canAccess(user, a));
     if (!agent) return void res.status(404).json({ error: 'AI agent not found' });
     const parsed = agentSchema.safeParse(req.body);
-    if (!parsed.success) return void res.status(400).json({ error: 'A name and a greeting are required' });
+    if (!parsed.success) return void res.status(400).json({ error: explainProblem(parsed.error) });
     Object.assign(agent, parsed.data, { updatedAt: new Date().toISOString(), updatedBy: user.name });
     audit(user, 'AI_AGENT_UPDATED', agent);
     res.json({ agent });

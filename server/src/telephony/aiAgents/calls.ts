@@ -104,7 +104,7 @@ export class AiCalls {
       : resolveVoiceRouteAndIdentity({
           agencyId: agent.agencyId,
           lenderId: null,
-          callPurpose: 'collections',
+          callPurpose: agent.kind === 'sales' ? 'sales' : 'collections',
           requestedRoute: undefined,
           requestedCallerId: callerId,
           isSuperAdmin: user.role === 'Super Admin',

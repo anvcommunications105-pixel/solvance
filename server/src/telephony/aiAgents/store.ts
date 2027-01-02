@@ -2,6 +2,8 @@ export interface AiVoiceAgent {
   id: string;
   agencyId: string;
   name: string;
+  /** Left out means collection. Each kind has its own limits on what the agent may say and ask. */
+  kind?: 'collection' | 'sales';
   language: 'mr-IN' | 'hi-IN' | 'en-IN';
   voiceGender: 'female' | 'male';
   /** A Sarvam voice id. Empty or missing means the default for the language and gender. */

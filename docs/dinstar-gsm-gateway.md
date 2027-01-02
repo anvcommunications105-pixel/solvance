@@ -31,3 +31,13 @@ Settings in the gateway:
 - **IP->Tel routing**: source SIP trunk 31, destination port 21. The gateway alone decides which SIM port makes the call.
 
 Not built: incoming calls, manual calls from the softphone, choosing the SIM port from Solvance, several calls at once, and recordings.
+
+## Use another computer
+
+Solvance itself opens on any computer or phone without extra setup. Only the computer that is connected to the gateway needs the connector, and only one computer may run it at a time.
+
+1. Install Node.js 22 or newer on the new computer.
+2. Copy the `connector` folder with `connector.env` on a USB stick. It holds the key and the gateway password, so delete the copy afterwards.
+3. Connect the computer to the gateway's network.
+4. Stop the connector on the old computer, then open `start-connector.cmd` on the new one. It shows the address of this computer.
+5. Put that address into SIP trunk 31 of the gateway. This is not needed if the new computer gets the address of the old one.

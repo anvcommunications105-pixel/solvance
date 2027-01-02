@@ -9,6 +9,7 @@ import { JWT_SECRET } from '../../middleware/auth';
 import type { Role, User } from '../../types';
 import type { AiCalls } from './calls';
 import { createAiAgentsRouter } from './routes';
+import { buildSystemPrompt } from './sarvam';
 import { aiAgentStore, type AiVoiceAgent } from './store';
 
 const body = { name: 'Asha', language: 'mr-IN', voiceGender: 'female', greeting: 'Namaskar' };
@@ -104,6 +105,39 @@ describe('AI voice agent configuration', () => {
     await api('admin1', 'POST', `/${second}/deactivate`);
     expect((await call(second)).body.code).toBe('AGENT_NOT_ACTIVE');
     expect(startCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the field that is wrong, and accepts long instructions', async () => {
+    const problem = async (data: object) => {
+      const { status, body: answer } = await api('admin1', 'POST', '', { ...body, ...data });
+      expect(status).toBe(400);
+      return answer.error;
+    };
+    expect(await problem({ greeting: '  ' })).toBe('Greeting is empty. Please fill it in.');
+    expect(await problem({ name: 'A' })).toBe('Agent name needs at least 2 characters.');
+    expect(await problem({ greeting: 'x'.repeat(2001) })).toBe('Greeting is too long. At most 2,000 characters are possible.');
+    expect(await problem({ instructions: 'x'.repeat(20_001) })).toBe('Instructions is too long. At most 20,000 characters are possible.');
+    expect(await problem({ outcomes: ['x'.repeat(81)] })).toBe('Call outcomes is too long. At most 80 characters are possible for each one.');
+    expect(await problem({ speechRate: 0 })).toBe('Speech rate: the lowest value is 0.5.');
+    expect(await problem({ maxDurationMin: 31 })).toBe('Maximum call minutes: the highest value is 30.');
+    expect(await problem({ language: 'xx' })).toBe('Language is missing or not valid.');
+    const long = { objective: 'o'.repeat(3000), instructions: 'i'.repeat(20_000), greeting: 'g'.repeat(2000), rules: 'r'.repeat(10_000) };
+    expect((await api('admin1', 'POST', '', { ...body, ...long })).status).toBe(201);
+  });
+
+  it('gives sales agents their own limits', () => {
+    const agent = { ...body, kind: 'sales', instructions: 'Sell SIM cards', objective: '', knowledgeBase: '', rules: '', transferRules: '', followUpRules: '', closing: '', outcomes: [] } as unknown as AiVoiceAgent;
+    const phone = { customerName: '' };
+    const sales = buildSystemPrompt(agent, phone);
+    expect(sales).toContain('a good time for a callback');
+    expect(sales).toContain('Never ask for a password, OTP');
+    expect(sales).not.toMatch(/You cannot book callbacks|a loan, a debt|पैसे/);
+    const collection = buildSystemPrompt({ ...agent, kind: undefined }, phone);
+    expect(collection).toContain('You cannot book callbacks');
+    for (const prompt of [sales, collection]) {
+      expect(prompt).toContain('You are not a human.');
+      expect(prompt).toContain('[END]');
+    }
   });
 
   it('is limited to admins of the same agency', async () => {

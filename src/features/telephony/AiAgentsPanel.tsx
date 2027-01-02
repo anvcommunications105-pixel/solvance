@@ -3,7 +3,7 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, FloatingInput } from '@
 import { apiFetch } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
 import { announceAgentChange, useCallableAgents } from './AgentSelect';
-import { READY_AGENTS, purposeLabel, readyAgentConfig } from './agentTemplates';
+import { KIND_DEFAULTS, READY_AGENTS, purposeLabel, readyAgentConfig } from './agentTemplates';
 import { AiVoiceChecks } from './AiVoiceChecks';
 import { AiCallHistory, AiDialer } from './CallWithAi';
 import { TalkToAgent } from './TalkToAgent';
@@ -13,6 +13,8 @@ type Language = 'mr-IN' | 'hi-IN' | 'en-IN';
 interface AgentConfig {
   agencyId: string;
   name: string;
+  /** Missing on agents that were saved before sales calls existed. */
+  kind?: 'collection' | 'sales';
   language: Language;
   voiceGender: 'female' | 'male';
   voice?: string;
@@ -65,6 +67,7 @@ const TEXT_FIELDS: [keyof AgentConfig, string, number][] = [
 
 const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
   name: '',
+  kind: 'collection',
   language: 'mr-IN',
   voiceGender: 'female',
   speechRate: 1,
@@ -73,13 +76,14 @@ const DEFAULTS: Omit<AgentConfig, 'agencyId'> = {
   greeting: '',
   closing: '',
   knowledgeBase: '',
-  rules:
-    'Say that you are an automated assistant. Confirm the identity of the person before sharing any account detail. Never threaten or mislead. Stop calling anyone who opts out.',
-  transferRules: 'Transfer when the customer disputes the debt, reports hardship, is upset or asks for a person.',
   followUpRules: '',
-  outcomes: ['PTP', 'CBK', 'PAID', 'WRONG_NUMBER', 'REFUSED', 'DISPUTE', 'OPT_OUT'],
+  ...KIND_DEFAULTS.collection,
   maxDurationMin: 5,
 };
+
+/** The customer hears the whole greeting before they can answer. */
+const GREETING_LIMIT_SEC = 15;
+const speakingSeconds = (text: string) => Math.round(text.trim().length / 14);
 
 export function AiAgentsPanel() {
   const addToast = useUIStore((s) => s.addToast);
@@ -168,6 +172,20 @@ export function AiAgentsPanel() {
     if (!draft) return;
     const old = agencyName(draft.agencyId);
     setDraft({ ...draft, agencyId, greeting: old ? draft.greeting.split(old).join(agencyName(agencyId)) : draft.greeting });
+  };
+
+  /** Fields that still have the starting text of the old kind get the one of the new kind. */
+  const changeKind = (kind: 'collection' | 'sales') => {
+    if (!draft) return;
+    const old = KIND_DEFAULTS[draft.kind ?? 'collection'];
+    const next = KIND_DEFAULTS[kind];
+    setDraft({
+      ...draft,
+      kind,
+      rules: draft.rules === old.rules ? next.rules : draft.rules,
+      transferRules: draft.transferRules === old.transferRules ? next.transferRules : draft.transferRules,
+      outcomes: draft.outcomes.join() === old.outcomes.join() ? next.outcomes : draft.outcomes,
+    });
   };
 
   const voicesFor = (language: Language) => data?.voices.filter((v) => v.language === language) ?? [];
@@ -314,6 +332,10 @@ export function AiAgentsPanel() {
                   ))}
                 </select>
               )}
+              <select aria-label="Type of call" value={draft.kind ?? 'collection'} onChange={(e) => changeKind(e.target.value as 'collection' | 'sales')} className={selectClass}>
+                <option value="collection">Payment collection or service</option>
+                <option value="sales">Sales and leads</option>
+              </select>
               <select aria-label="Language" value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Language, voice: '' })} className={selectClass}>
                 {Object.entries(LANGUAGES).map(([code, label]) => (
                   <option key={code} value={code}>
@@ -354,6 +376,11 @@ export function AiAgentsPanel() {
                   onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
                   className="mt-1 w-full rounded-control border border-border bg-bg-surface p-2.5 text-sm text-text"
                 />
+                {key === 'greeting' && speakingSeconds(draft.greeting) > GREETING_LIMIT_SEC && (
+                  <span className="mt-1 block text-warning-fg">
+                    This takes about {speakingSeconds(draft.greeting)} seconds to say, and the customer cannot answer before it ends. Under {GREETING_LIMIT_SEC} seconds works best.
+                  </span>
+                )}
               </label>
             ))}
             <FloatingInput
