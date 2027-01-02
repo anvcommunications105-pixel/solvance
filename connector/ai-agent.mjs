@@ -101,6 +101,22 @@ function encodeWavBase64(samples) {
   return btoa(binary);
 }
 
+// server/src/telephony/aiAgents/networkNames.ts
+var START = "^(?:[^\\p{L}\\p{N}]*(?:हो|मी|आम्ही|हाँ|हम|मैं|अहो|सर|ते|वो)[ ,.]+)*";
+var REST = "(?:[ ,.!?-]+\\S+){0,3}[ .!?]*$";
+var SOUNDS_LIKE = [
+  ["Airtel", new RegExp(`${START}(?:18|80|88|एटी|ए ?टी|येते|येईटी|येईटेल|एटेल|एरटेल|एअर ?टेल|एयर ?टेल|agar|अगर|hotel|हॉटेल|air ?tel)${REST}`, "iu")],
+  ["Vi", new RegExp(`${START}(?:(?:बी|वी|व्ही|वि|v|b|bi|we|vy|वाय)(?:[ ,.-]*(?:आय|आई|आया|i))?|(?:जी|भी)[ ,.-]+(?:आय|आई|आया|आहे))${REST}`, "iu")],
+  ["Jio", new RegExp(`${START}(?:जियो|जिवो|जीव|जिव|जीओ|geo|g ?o|gio)${REST}`, "iu")]
+];
+var ASKS_WHICH = /(?:कुठल|कोणत|कोणच|कौन|which|what).*network|network.*(?:कुठल|कोणत|कोणच|कौन|which)|(?:Airtel|Jio|\bVi\b|BSNL).*(?:\bकी\b|\bका\b|या|or|की ).*\?/iu;
+var ASKS_HOW_MANY = /किती|कितने|कितनी|how many/iu;
+function networkMeant(question, answer) {
+  if (!ASKS_WHICH.test(question) || ASKS_HOW_MANY.test(question)) return null;
+  const name = SOUNDS_LIKE.find(([, pattern]) => pattern.test(answer.trim()))?.[0];
+  return name && !new RegExp(`(?<![A-Za-z])${name}(?![A-Za-z])`).test(answer) ? name : null;
+}
+
 // server/src/telephony/aiAgents/numberWords.ts
 var MARATHI = "शून्य एक दोन तीन चार पाच सहा सात आठ नऊ दहा अकरा बारा तेरा चौदा पंधरा सोळा सतरा अठरा एकोणीस वीस एकवीस बावीस तेवीस चोवीस पंचवीस सव्वीस सत्तावीस अठ्ठावीस एकोणतीस तीस एकतीस बत्तीस तेहेतीस चौतीस पस्तीस छत्तीस सदतीस अडतीस एकोणचाळीस चाळीस एक्केचाळीस बेचाळीस त्रेचाळीस चव्वेचाळीस पंचेचाळीस सेहेचाळीस सत्तेचाळीस अठ्ठेचाळीस एकोणपन्नास पन्नास एक्कावन्न बावन्न त्रेपन्न चोपन्न पंचावन्न छप्पन्न सत्तावन्न अठ्ठावन्न एकोणसाठ साठ एकसष्ट बासष्ट त्रेसष्ट चौसष्ट पासष्ट सहासष्ट सदुसष्ट अडुसष्ट एकोणसत्तर सत्तर एक्काहत्तर बाहत्तर त्र्याहत्तर चौऱ्याहत्तर पंच्याहत्तर शहात्तर सत्याहत्तर अठ्ठ्याहत्तर एकोणऐंशी ऐंशी एक्क्याऐंशी ब्याऐंशी त्र्याऐंशी चौऱ्याऐंशी पंच्याऐंशी शहाऐंशी सत्त्याऐंशी अठ्ठ्याऐंशी एकोणनव्वद नव्वद एक्क्याण्णव ब्याण्णव त्र्याण्णव चौऱ्याण्णव पंच्याण्णव शहाण्णव सत्त्याण्णव अठ्ठ्याण्णव नव्व्याण्णव".split(
   " "
@@ -135,8 +151,46 @@ function explainNumbers(text, language) {
   });
 }
 
+// server/src/telephony/aiAgents/pauses.ts
+var FRAME_BYTES = 320;
+var SILENCE_RMS = 32768 * 10 ** (-46 / 20);
+var KEEP_AFTER = 18;
+var KEEP_BEFORE = 5;
+var isSilent = (frame) => {
+  let sum = 0;
+  for (let i = 0; i < frame.length; i += 2) sum += frame.readInt16LE(i) ** 2;
+  return Math.sqrt(sum / (frame.length / 2)) < SILENCE_RMS;
+};
+function shortenPauses() {
+  let rest = Buffer.alloc(0);
+  let held = [];
+  let silent = KEEP_AFTER;
+  let gaveAny = false;
+  return {
+    push: (pcm) => {
+      rest = Buffer.concat([rest, pcm]);
+      const out = [];
+      let at = 0;
+      for (; at + FRAME_BYTES <= rest.length; at += FRAME_BYTES) {
+        const frame = rest.subarray(at, at + FRAME_BYTES);
+        if (!isSilent(frame)) {
+          out.push(...held, frame);
+          held = [];
+          silent = 0;
+        } else if (silent++ < KEEP_AFTER) out.push(frame);
+        else held = [...held, Buffer.from(frame)].slice(-KEEP_BEFORE);
+      }
+      rest = Buffer.from(rest.subarray(at));
+      gaveAny ||= out.length > 0;
+      return Buffer.concat(out);
+    },
+    // The held silence at the end is dropped, unless there was nothing else.
+    end: () => gaveAny ? rest : Buffer.concat([...held, rest])
+  };
+}
+
 // server/src/telephony/aiAgents/voiceGender.ts
-var START = "(?<![\\p{L}\\p{M}])";
+var START2 = "(?<![\\p{L}\\p{M}])";
 var END = "(?![\\p{L}\\p{M}])";
 var MARATHI_SAYING = "बोल|सांग|विचार|ऐक|थांब";
 var MARATHI_DOING = `${MARATHI_SAYING}|कर|दे|घे|पाह|बघ|ठेव|म्हण|इच्छि|पाठव|समजाव|कळव|लाव|जोड|शक|राह`;
@@ -148,22 +202,22 @@ var rule = (before, male, female, after) => ({
 });
 var RULES = {
   "mr-IN": {
-    always: [rule(`${START}(?:${MARATHI_SAYING})`, "तो", "ते", `य?${END}`)],
-    afterI: [rule(`${START}(?:${MARATHI_DOING})`, "तो", "ते", `य?${END}`), rule(`त\\s+हो`, "तो", "ते", END)]
+    always: [rule(`${START2}(?:${MARATHI_SAYING})`, "तो", "ते", `य?${END}`)],
+    afterI: [rule(`${START2}(?:${MARATHI_DOING})`, "तो", "ते", `य?${END}`), rule(`त\\s+हो`, "तो", "ते", END)]
   },
   "hi-IN": {
     always: [
-      rule(`${START}रह`, "ा", "ी", `\\s+(?:हूँ|हूं)`),
+      rule(`${START2}रह`, "ा", "ी", `\\s+(?:हूँ|हूं)`),
       rule(`[\\p{L}\\p{M}]त`, "ा", "ी", `\\s+(?:हूँ|हूं)`),
       rule(`(?:ूँ|ूं|ऊँ|ऊं)ग`, "ा", "ी", END)
     ],
-    afterI: [rule(`${START}रह`, "ा", "ी", `\\s+थ`), rule(`रही?ा?\\s+थ`, "ा", "ी", END)]
+    afterI: [rule(`${START2}रह`, "ा", "ी", `\\s+थ`), rule(`रही?ा?\\s+थ`, "ा", "ी", END)]
   },
   "en-IN": { always: [], afterI: [] }
 };
 var SAYS_I = {
-  "mr-IN": new RegExp(`${START}मी${END}`, "u"),
-  "hi-IN": new RegExp(`${START}मैं${END}`, "u"),
+  "mr-IN": new RegExp(`${START2}मी${END}`, "u"),
+  "hi-IN": new RegExp(`${START2}मैं${END}`, "u"),
   "en-IN": /$^/
 };
 function matchVoiceGender(text, { language, voiceGender }) {
@@ -318,6 +372,7 @@ function speakForPhone(text, agent, signal) {
     const res = await response;
     if (!res.body) throw new SarvamError("Sarvam returned no speech. Try again.");
     const filter = phoneClarity();
+    const pauses = shortenPauses();
     let rest = Buffer.alloc(0);
     let started = false;
     for await (const chunk of res.body) {
@@ -328,10 +383,13 @@ function speakForPhone(text, agent, signal) {
         started = true;
       }
       const whole = rest.length - rest.length % 2;
-      if (whole > 0) yield filter(rest.subarray(0, whole));
+      const speech = pauses.push(rest.subarray(0, whole));
+      if (speech.length > 0) yield filter(speech);
       rest = rest.subarray(whole);
     }
     if (!started) throw new SarvamError("Sarvam returned no speech. Try again.");
+    const last = pauses.end();
+    if (last.length > 0) yield filter(last);
   })();
 }
 var HANG_UP_RULE = "When the conversation is finished, it is the wrong person, or the person wants to stop, say a short goodbye and write [END] after it. Every goodbye must be followed by [END]. Never write [END] otherwise.";
@@ -495,12 +553,19 @@ function normaliseHistory(history, greeting = "") {
   }
   return out;
 }
+function explainAnswers(messages, language) {
+  return messages.map((m, i) => {
+    if (m.role !== "user") return m;
+    const network = networkMeant(messages[i - 1]?.content ?? "", m.content);
+    return { ...m, content: network ? `${m.content} (misheard, the person said "${network}")` : explainNumbers(m.content, language) };
+  });
+}
 async function* replySentences(agent, history, signal, phone) {
   const res = await call(
     "/v2/chat/completions",
     {
       model: "sarvam-105b-conversations",
-      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting).map((m) => m.role === "user" ? { ...m, content: explainNumbers(m.content, agent.language) } : m)],
+      messages: [{ role: "system", content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent.language)],
       temperature: 0.4,
       max_tokens: 400,
       stream: true

@@ -1,5 +1,7 @@
 import type { AiVoiceAgent } from './store.ts';
+import { networkMeant } from './networkNames.ts';
 import { explainNumbers } from './numberWords.ts';
+import { shortenPauses } from './pauses.ts';
 import { matchVoiceGender } from './voiceGender.ts';
 
 export interface ChatMessage {
@@ -187,6 +189,7 @@ export function speakForPhone(text: string, agent: VoiceSettings, signal: AbortS
     const res = await response;
     if (!res.body) throw new SarvamError('Sarvam returned no speech. Try again.');
     const filter = phoneClarity();
+    const pauses = shortenPauses();
     let rest = Buffer.alloc(0);
     let started = false;
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -198,10 +201,13 @@ export function speakForPhone(text: string, agent: VoiceSettings, signal: AbortS
         started = true;
       }
       const whole = rest.length - (rest.length % 2);
-      if (whole > 0) yield filter(rest.subarray(0, whole));
+      const speech = pauses.push(rest.subarray(0, whole));
+      if (speech.length > 0) yield filter(speech);
       rest = rest.subarray(whole);
     }
     if (!started) throw new SarvamError('Sarvam returned no speech. Try again.');
+    const last = pauses.end();
+    if (last.length > 0) yield filter(last);
   })();
 }
 
@@ -390,6 +396,15 @@ export function normaliseHistory(history: ChatMessage[], greeting = ''): ChatMes
   return out;
 }
 
+/** Adds what the customer most likely meant. The stored conversation keeps what was heard. */
+function explainAnswers(messages: ChatMessage[], language: AiVoiceAgent['language']): ChatMessage[] {
+  return messages.map((m, i) => {
+    if (m.role !== 'user') return m;
+    const network = networkMeant(messages[i - 1]?.content ?? '', m.content);
+    return { ...m, content: network ? `${m.content} (misheard, the person said "${network}")` : explainNumbers(m.content, language) };
+  });
+}
+
 /**
  * Streams the reply. The first sentence comes alone, so speech can start early. The rest comes as one piece,
  * because sentences that are voiced separately sound choppy.
@@ -404,7 +419,7 @@ export async function* replySentences(
     '/v2/chat/completions',
     {
       model: 'sarvam-105b-conversations',
-      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...normaliseHistory(history, agent.greeting).map((m) => (m.role === 'user' ? { ...m, content: explainNumbers(m.content, agent.language) } : m))],
+      messages: [{ role: 'system', content: buildSystemPrompt(agent, phone) }, ...explainAnswers(normaliseHistory(history, agent.greeting), agent.language)],
       temperature: 0.4,
       max_tokens: 400,
       stream: true,

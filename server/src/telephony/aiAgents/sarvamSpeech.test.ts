@@ -56,7 +56,7 @@ describe('Sarvam speech', () => {
     let finish = () => {};
     vi.stubGlobal('fetch', async () => new Response(new ReadableStream({
       start: (c) => {
-        c.enqueue(new Uint8Array(640));
+        c.enqueue(new Uint8Array(640).fill(64));
         finish = () => c.close();
       },
     })));
