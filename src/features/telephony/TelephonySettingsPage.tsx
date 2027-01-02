@@ -19,8 +19,6 @@ import { UsbDevicesPanel } from './UsbDevicesPanel';
 
 interface EndpointItem {
   id: string;
-  endpointId: string;
-  username: string;
   sipUri: string;
   agentName: string;
   registered: boolean;

@@ -9,7 +9,6 @@ import { useUIStore } from '@/store/useUIStore';
 
 interface EndpointStatus {
   id: string;
-  username: string;
   sipUri: string;
   agentName: string;
   registered: boolean;

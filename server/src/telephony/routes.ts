@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mockDb } from '../data/mockDb.ts';
 import { saveDatabase } from '../data/persistence.ts';
 import { authenticate, AuthedRequest, requireRole, sanitizeString } from '../middleware/auth.ts';
-import { canAccessCallRecord } from './access.ts';
+import { canAccessCallRecord, canSuperviseCall, canViewEndpoint, toClientEndpoint } from './access.ts';
 import { decryptSecret } from './crypto.ts';
 import { maskPhoneNumber, normalizeToE164 } from './phone.ts';
 import { TelephonyProvider } from './provider.ts';
@@ -1580,13 +1580,13 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     const activeCalls = telephonyStore.calls.filter(
       (c) =>
         ['initiating', 'ringing', 'in-progress', 'on-hold'].includes(c.status) &&
-        (!isUsbIvrCall(c) || canAccessCallRecord(req.user, c)),
+        canSuperviseCall(req.user, c),
     );
     res.json({
       activeCalls,
       queueLength: activeCalls.filter((c) => c.status === 'ringing').length,
       avgWaitSec: 14,
-      endpoints: telephonyStore.endpoints,
+      endpoints: telephonyStore.endpoints.filter((e) => canViewEndpoint(req.user, e)).map(toClientEndpoint),
     });
   });
 
@@ -1612,8 +1612,11 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
   );
 
   // Endpoints CRUD
-  router.get('/endpoints', authenticate, (_req, res) => {
-    res.json({ endpoints: telephonyStore.endpoints, numbers: telephonyStore.numbers });
+  router.get('/endpoints', authenticate, (req: AuthedRequest, res) => {
+    res.json({
+      endpoints: telephonyStore.endpoints.filter((e) => canViewEndpoint(req.user, e)).map(toClientEndpoint),
+      numbers: telephonyStore.numbers,
+    });
   });
 
   router.post('/endpoints', authenticate, requireRole('Super Admin'), async (req, res) => {
@@ -1634,7 +1637,7 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
       parsed.data.agentId,
       sanitizeString(parsed.data.agentName),
     );
-    res.status(201).json({ endpoint: ep });
+    res.status(201).json({ endpoint: toClientEndpoint(ep) });
   });
 
   router.delete('/endpoints/:id', authenticate, requireRole('Super Admin'), async (req, res) => {
