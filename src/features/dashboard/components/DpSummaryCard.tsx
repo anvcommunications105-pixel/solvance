@@ -69,12 +69,12 @@ export function DpSummaryCard({
 
   return (
     <Card ref={cardRef} className="flex flex-col p-5">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2 max-md:flex-nowrap">
         <div>
           <h3 className="text-base font-semibold text-text">{title}</h3>
-          <p className="text-xs text-text-secondary">{subtitle} • Click any item to drill down</p>
+          <p className="text-xs text-text-secondary">{subtitle}{data.some((d) => d.count > 0) && ' • Select an item to see its accounts'}</p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button variant="outline" size="sm" onClick={handleExcel} aria-label={`Export ${title} to Excel`}>
             <FileSpreadsheet className="h-3.5 w-3.5 text-success-fg" />
             <span className="hidden sm:inline">Export Excel</span>
@@ -88,7 +88,7 @@ export function DpSummaryCard({
 
       {viewMode === 'chart' ? (
         data.every((d) => d.count === 0) ? (
-          <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-border bg-bg/50 text-xs text-text-muted">
+          <div className="flex h-56 items-center justify-center rounded-xl border border-dashed max-md:h-24 border-border bg-bg/50 text-xs text-text-muted">
             No account data yet
           </div>
         ) : (

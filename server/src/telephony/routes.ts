@@ -1585,7 +1585,6 @@ export function createTelephonyRouter(provider: TelephonyProvider, io: SocketIOS
     res.json({
       activeCalls,
       queueLength: activeCalls.filter((c) => c.status === 'ringing').length,
-      avgWaitSec: 14,
       endpoints: telephonyStore.endpoints.filter((e) => canViewEndpoint(req.user, e)).map(toClientEndpoint),
     });
   });

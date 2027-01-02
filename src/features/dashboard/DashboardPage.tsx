@@ -47,6 +47,9 @@ import { cn, formatCompactCurrency, formatCurrency, formatTimeAgo } from '@/lib/
 
 const columnHelper = createColumnHelper<Account>();
 
+const mobileIconButton =
+  'relative flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-xl border border-border bg-bg-surface text-primary active:bg-bg-muted';
+
 export function DashboardPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -320,11 +323,11 @@ export function DashboardPage() {
         />
       </div>
       <div className="flex items-center gap-2">
-        <Button onClick={() => void fetchDashboard()} className="flex-1">
+        <Button onClick={() => void fetchDashboard()} className="flex-1 px-3">
           <Search className="h-4 w-4" />
           Search
         </Button>
-        <Button variant="outline" onClick={handleReset} aria-label="Reset filters">
+        <Button variant="outline" onClick={handleReset} aria-label="Reset filters" className="px-3">
           <RotateCcw className="h-4 w-4" />
           Reset
         </Button>
@@ -358,64 +361,24 @@ export function DashboardPage() {
 
       {error && <ErrorState message={error} onRetry={() => void fetchDashboard()} />}
 
-      {/* 4 KPI Cards — horizontal scroll-snap carousel on mobile, 4-col grid on desktop */}
       <section
         data-tour="dashboard-kpis"
         aria-label="Key Performance Indicators"
-        className={
-          isMobile
-            ? 'flex snap-x snap-mandatory gap-3 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4'
-            : 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4'
-        }
+        className="grid grid-cols-2 gap-2.5 md:gap-4 xl:grid-cols-4"
       >
         {loading && !data
-          ? Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton
-                key={i}
-                className={
-                  isMobile
-                    ? 'h-36 w-[78%] shrink-0 snap-start rounded-[20px]'
-                    : 'h-36 w-full rounded-card'
-                }
-              />
-            ))
+          ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32 w-full rounded-card md:h-40" />)
           : kpiList.map((kpi) => (
-              <div key={kpi.key} className={isMobile ? 'w-[78%] shrink-0 snap-start' : undefined}>
-                <KpiCard
-                  data={kpi}
-                  active={disposition === kpi.key}
-                  onClick={() => drillToAccounts({ type: kpi.key })}
-                />
-              </div>
+              <KpiCard
+                key={kpi.key}
+                data={kpi}
+                active={disposition === kpi.key}
+                onClick={() => drillToAccounts({ type: kpi.key })}
+              />
             ))}
       </section>
 
-      {/* Filter Bar (Desktop) / Compact Chip Bar (Mobile) */}
-      {isMobile ? (
-        <div
-          data-tour="dashboard-filters"
-          className="flex items-center gap-2"
-        >
-          <button
-            type="button"
-            onClick={() => setMobileFilterOpen(true)}
-            className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-full border border-border bg-bg-surface px-4 text-xs font-semibold text-text shadow-soft active:scale-[0.98]"
-          >
-            <Filter className="h-3.5 w-3.5 text-primary" />
-            <span>Filters {activeChips.length > 0 ? `(${activeChips.length})` : ''}</span>
-          </button>
-          {activeChips.length > 0 && (
-            <button
-              type="button"
-              onClick={handleReset}
-              className="flex min-h-[42px] items-center gap-1 rounded-full border border-border bg-bg-surface px-3.5 text-xs font-medium text-text-secondary active:scale-[0.98]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </button>
-          )}
-        </div>
-      ) : (
+      {!isMobile && (
         <Card data-tour="dashboard-filters" className="p-4">
           {filterControls}
 
@@ -442,7 +405,75 @@ export function DashboardPage() {
         {filterControls}
       </BottomSheet>
 
+      {isMobile && (
+        <div className="space-y-2.5">
+          <div data-tour="dashboard-filters" className="flex items-center gap-2">
+            <div className="flex flex-1 rounded-xl border border-border bg-bg-surface p-1">
+              {(
+                [
+                  ['today', 'Today'],
+                  ['period', startDate && endDate ? 'Chosen dates' : '30 days'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={period === id}
+                  onClick={() => setPeriod(id)}
+                  className={cn(
+                    'min-h-[40px] flex-1 rounded-lg text-[13px] font-semibold',
+                    period === id ? 'bg-primary text-primary-foreground' : 'text-text-secondary',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-label={viewMode === 'chart' ? 'Show as list' : 'Show as chart'}
+              onClick={() => setViewMode(viewMode === 'chart' ? 'grid' : 'chart')}
+              className={mobileIconButton}
+            >
+              {viewMode === 'chart' ? <LayoutGrid className="h-5 w-5" /> : <PieChartIcon className="h-5 w-5" />}
+            </button>
+            <button type="button" aria-label="Filters" onClick={() => setMobileFilterOpen(true)} className={mobileIconButton}>
+              <Filter className="h-5 w-5" />
+              {activeChips.length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">
+                  {activeChips.length}
+                </span>
+              )}
+            </button>
+          </div>
+          {activeChips.length > 0 && (
+            <div className="app-scroll-row flex gap-2">
+              {activeChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={chip.onRemove}
+                  className="flex min-h-[36px] items-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-medium text-primary"
+                >
+                  {chip.label}
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ))}
+              <button type="button" onClick={handleReset} className="flex min-h-[36px] items-center gap-1.5 px-2 text-xs font-medium text-text-secondary">
+                <RotateCcw className="h-3.5 w-3.5" /> Reset
+              </button>
+            </div>
+          )}
+          {!connected && (
+            <p className="flex items-center gap-1.5 text-xs text-warning-fg">
+              <WifiOff className="h-3.5 w-3.5" /> Connecting for live updates
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Period Tabs & View Toggle */}
+      {!isMobile && (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative inline-flex rounded-xl border border-border bg-bg-surface p-1">
           {(
@@ -525,6 +556,7 @@ export function DashboardPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* DP Code Summary Cards */}
       <div data-tour="dashboard-chart" className="grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -614,6 +646,12 @@ export function DashboardPage() {
                   </button>
                 );
               })}
+              {/* The list holds one page. The accounts screen has all of them. */}
+              {table.getPageCount() > 1 && (
+                <Button variant="outline" className="w-full" onClick={() => drillToAccounts({})}>
+                  View all {data.totalMatched} accounts
+                </Button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

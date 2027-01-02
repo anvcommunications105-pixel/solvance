@@ -323,8 +323,6 @@ export interface KpiCardData {
   label: string;
   count: number;
   amount: number;
-  deltaPct: number;
-  sparkline: number[];
 }
 
 export interface DpCodeMetric {

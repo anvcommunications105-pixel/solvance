@@ -18,7 +18,6 @@ export function SupervisorBoardPage() {
   const addToast = useUIStore((s) => s.addToast);
   const [activeCalls, setActiveCalls] = useState<TelephonyCall[]>([]);
   const [queueLength, setQueueLength] = useState(0);
-  const [avgWaitSec, setAvgWaitSec] = useState(0);
   const [endpoints, setEndpoints] = useState<EndpointStatus[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -28,12 +27,10 @@ export function SupervisorBoardPage() {
       const res = await apiFetch<{
         activeCalls: TelephonyCall[];
         queueLength: number;
-        avgWaitSec: number;
         endpoints: EndpointStatus[];
       }>('/telephony/supervisor/live');
       setActiveCalls(res.activeCalls);
       setQueueLength(res.queueLength);
-      setAvgWaitSec(res.avgWaitSec);
       setEndpoints(res.endpoints);
     } catch (err) {
       addToast({
@@ -78,7 +75,7 @@ export function SupervisorBoardPage() {
         refreshing={loading}
       />
 
-      <div className="grid grid-cols-3 gap-2.5 md:gap-4">
+      <div className="grid grid-cols-2 gap-2.5 md:gap-4">
         <Card className="p-4">
           <p className="text-xs text-text-muted">Active Calls</p>
           <p className="mt-1 text-2xl font-bold text-primary">{activeCalls.length}</p>
@@ -86,10 +83,6 @@ export function SupervisorBoardPage() {
         <Card className="p-4">
           <p className="text-xs text-text-muted">Inbound Queue Length</p>
           <p className="mt-1 text-2xl font-bold text-warning-fg">{queueLength}</p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs text-text-muted">Avg Queue Wait</p>
-          <p className="mt-1 text-2xl font-bold text-text">{avgWaitSec}s</p>
         </Card>
       </div>
 
