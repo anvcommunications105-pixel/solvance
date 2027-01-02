@@ -6,6 +6,7 @@ import {
   Compass,
   Crown,
   HelpCircle,
+  KeyRound,
   LogOut,
   Menu,
   Monitor,
@@ -16,6 +17,7 @@ import {
   ScreenShare,
   Search,
 } from 'lucide-react';
+import { ChangePasswordDialog } from '@/components/auth/ChangePasswordDialog';
 import { useTour } from '@/components/onboarding/TourProvider';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -79,6 +81,7 @@ export function TopBar() {
 
   const [statusOpen, setStatusOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const [activePanel, setActivePanel] = useState<PanelKey>(null);
   const [panelsData, setPanelsData] = useState<PanelsPayload | null>(null);
   const [sharingScreenId, setSharingScreenId] = useState<string | null>(null);
@@ -773,6 +776,17 @@ export function TopBar() {
                 type="button"
                 onClick={() => {
                   setProfileOpen(false);
+                  setChangingPassword(true);
+                }}
+                className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-text hover:bg-bg-muted"
+              >
+                <KeyRound className="h-4 w-4 text-primary" />
+                Change password
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(false);
                   logout();
                 }}
                 className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-danger-fg hover:bg-danger-soft"
@@ -784,6 +798,7 @@ export function TopBar() {
           )}
         </div>
       </div>
+      {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
     </header>
   );
 }

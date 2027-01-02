@@ -282,4 +282,35 @@ describe('Authentication, Session Management & Performance', () => {
     });
     expect(loginNew.status).toBe(200);
   });
+
+  it('changes the own password: old one stops working, every device must sign in again', async () => {
+    const post = (path: string, body: unknown, token?: string) =>
+      fetch(`${baseUrl}/api/auth${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+      });
+    const signIn = (password: string) => post('/login', { email: 'sa@test.local', password });
+    const thisDevice = await (await signIn('SuperPass#123')).json();
+    const otherDevice = await (await signIn('SuperPass#123')).json();
+    const change = (currentPassword: string, newPassword: string, token?: string) =>
+      post('/change-password', { currentPassword, newPassword }, token);
+
+    expect((await change('SuperPass#123', 'BrandNew#456')).status).toBe(401);
+    for (const [current, next] of [
+      ['WrongPass#1', 'BrandNew#456'],
+      ['SuperPass#123', 'SuperPass#123'],
+      ['SuperPass#123', 'alllowercase'],
+      ['SuperPass#123', 'Ab#1'],
+    ]) {
+      expect((await change(current, next, thisDevice.token)).status).toBe(400);
+    }
+
+    expect((await change('SuperPass#123', 'BrandNew#456', thisDevice.token)).status).toBe(200);
+    expect((await signIn('SuperPass#123')).status).toBe(401);
+    expect((await signIn('BrandNew#456')).status).toBe(200);
+    const me = (token: string) => fetch(`${baseUrl}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
+    expect((await me(thisDevice.token)).status).toBe(401);
+    expect((await me(otherDevice.token)).status).toBe(401);
+  });
 });

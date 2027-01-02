@@ -1,3 +1,4 @@
+import { validatePasswordPolicy } from '../auth/passwordPolicy.ts';
 import crypto from 'crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -248,6 +249,13 @@ router.post('/change-password', authenticate, async (req: AuthedRequest, res) =>
     res.status(404).json({ error: 'User not found' });
     return;
   }
+  const policyError =
+    validatePasswordPolicy(parsed.data.newPassword) ??
+    (parsed.data.newPassword === parsed.data.currentPassword ? 'The new password must be different from the current one.' : null);
+  if (policyError) {
+    res.status(400).json({ error: policyError });
+    return;
+  }
   const matches = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
   if (!matches) {
     res.status(400).json({ error: 'Current password is incorrect.' });
@@ -258,10 +266,11 @@ router.post('/change-password', authenticate, async (req: AuthedRequest, res) =>
   user.passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
   user.credentialsUpdatedAt = now;
   user.updatedAt = now;
-  revokeUserSessions(user.id, req.user?.sid, 'password_changed');
+  revokeUserSessions(user.id, undefined, 'password_changed');
+  clearRefreshCookie(res);
   saveDatabase();
 
-  res.json({ ok: true, message: 'Password updated successfully.' });
+  res.json({ ok: true, message: 'Password updated successfully. Please sign in again.' });
 });
 
 router.post('/forgot-password', (req, res) => {

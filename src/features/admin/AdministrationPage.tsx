@@ -36,18 +36,7 @@ import {
   SubscriptionPlan,
   SubscriptionStatus,
 } from '@/types';
-
-const PASSWORD_POLICY_HINT =
-  'Min 8 chars, including uppercase, lowercase, number, and special character.';
-
-function validatePasswordClient(pwd: string): string | null {
-  if (pwd.length < 8) return 'Password must be at least 8 characters';
-  if (!/[A-Z]/.test(pwd)) return 'Include at least one uppercase letter';
-  if (!/[a-z]/.test(pwd)) return 'Include at least one lowercase letter';
-  if (!/[0-9]/.test(pwd)) return 'Include at least one number';
-  if (!/[^A-Za-z0-9]/.test(pwd)) return 'Include at least one special character';
-  return null;
-}
+import { PASSWORD_POLICY_HINT, validatePasswordClient } from '@/lib/passwordPolicy';
 
 const ACTION_LABEL: Record<CredentialAuditLog['actionType'], string> = {
   admin_created: 'Account Created',

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ChevronRight, Compass, Crown, LogOut, Moon, RotateCcw, Search, Sun, Monitor } from 'lucide-react';
+import { ChevronRight, Compass, Crown, KeyRound, LogOut, Moon, RotateCcw, Search, Sun, Monitor } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { ChangePasswordDialog } from '@/components/auth/ChangePasswordDialog';
 import { NAV_GROUPS, NavItem } from '@/components/layout/navConfig';
 import { useTour } from '@/components/onboarding/TourProvider';
 import { triggerHaptic } from '@/hooks/useAppMode';
@@ -17,6 +18,7 @@ export function MorePage() {
   const [query, setQuery] = useState('');
   /** A menu item with several screens, shown in a sheet. */
   const [openItem, setOpenItem] = useState<NavItem | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const myPlan = useAuthStore((s) => s.myPlan);
@@ -226,6 +228,24 @@ export function MorePage() {
           </div>
         </div>
       )}
+
+      <div className="overflow-hidden rounded-card border border-border bg-bg-surface">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic();
+            setChangingPassword(true);
+          }}
+          className={rowClass}
+        >
+          <span className="flex items-center gap-3">
+            <KeyRound className="h-4 w-4 text-primary" />
+            Change password
+          </span>
+          <ChevronRight className="h-4 w-4 text-text-muted" />
+        </button>
+      </div>
+      {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
 
       {/* Sign Out */}
       <button
