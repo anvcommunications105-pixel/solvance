@@ -24,7 +24,7 @@ You can choose which audio input the agent hears from and which output it speaks
 |---|---|
 | Speech to text | `saaras:v4` |
 | Reply | `sarvam-105b-conversations` |
-| Text to speech | `bulbul:v4-flash` |
+| Text to speech | `bulbul:v3` |
 
 Each conversation uses Sarvam credit. `python sarvam_hello.py` makes one small call to check the key.
 

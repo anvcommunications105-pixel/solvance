@@ -99,7 +99,7 @@ describe('AI voice agent configuration', () => {
     expect((await call(second)).status).toBe(201);
     expect(startCall).toHaveBeenCalledTimes(1);
     expect(startCall.mock.calls[0][0]).toMatchObject({
-      id: second, name: 'Ravi', language: 'hi-IN', voice: 'ratan_hi_recovery', greeting: 'Namaste', closing: 'Bye', instructions: 'Ask', knowledgeBase: 'Facts', maxDurationMin: 7,
+      id: second, name: 'Ravi', language: 'hi-IN', voice: 'ratan', greeting: 'Namaste', closing: 'Bye', instructions: 'Ask', knowledgeBase: 'Facts', maxDurationMin: 7,
     });
     await api('admin1', 'POST', `/${second}/deactivate`);
     expect((await call(second)).body.code).toBe('AGENT_NOT_ACTIVE');
@@ -197,9 +197,9 @@ describe('AI voice agent configuration', () => {
     const preview = (data: object) => api('admin1', 'POST', '/preview', { language: 'mr-IN', voiceGender: 'male', text: 'नमस्कार', ...data });
     expect((await preview({ voice: 'soham_mr_narration' })).body).toEqual({ audio: 'mp3' });
     expect((await preview({})).status).toBe(200);
-    // A Marathi voice left over after the language was changed to Hindi.
+    // Every voice speaks every language, so changing the language keeps it.
     expect((await preview({ language: 'hi-IN', voice: 'soham_mr_narration' })).status).toBe(200);
-    expect(calls.map((c) => c.body.speaker)).toEqual(['soham_mr_narration', 'nilesh_mr_conversation', 'shubh_hi_customer']);
+    expect(calls.map((c) => c.body.speaker)).toEqual(['soham', 'ratan', 'soham']);
     expect((await preview({ voice: 'unknown' })).status).toBe(400);
     expect((await api('emp1', 'POST', '/preview', { text: 'x' })).status).toBe(403);
   });

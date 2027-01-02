@@ -79,14 +79,14 @@ interface ReadyAgent {
 }
 
 export const READY_AGENTS: ReadyAgent[] = [
-  { name: 'Nilesh', spokenName: 'निलेश', language: 'mr-IN', voiceGender: 'male', voice: 'nilesh_mr_conversation', purpose: 'reminder' },
-  { name: 'Ishita', spokenName: 'इशिता', language: 'mr-IN', voiceGender: 'female', voice: 'ishita_mr_conversational', purpose: 'promise' },
-  { name: 'Ritu', spokenName: 'रितू', language: 'mr-IN', voiceGender: 'female', voice: 'ritu_mr_insurance', purpose: 'feedback' },
-  { name: 'Priya', spokenName: 'प्रिया', language: 'hi-IN', voiceGender: 'female', voice: 'priya_hi_recovery', purpose: 'reminder' },
-  { name: 'Ratan', spokenName: 'रतन', language: 'hi-IN', voiceGender: 'male', voice: 'ratan_hi_recovery', purpose: 'promise' },
-  { name: 'Shubh', spokenName: 'शुभ', language: 'hi-IN', voiceGender: 'male', voice: 'shubh_hi_customer', purpose: 'feedback' },
-  { name: 'Sanchita', spokenName: 'Sanchita', language: 'en-IN', voiceGender: 'female', voice: 'sanchita_en_recovery', purpose: 'reminder' },
-  { name: 'Dev', spokenName: 'Dev', language: 'en-IN', voiceGender: 'male', voice: 'dev_en_conversational', purpose: 'promise' },
+  { name: 'Nilesh', spokenName: 'निलेश', language: 'mr-IN', voiceGender: 'male', voice: 'ratan', purpose: 'reminder' },
+  { name: 'Ishita', spokenName: 'इशिता', language: 'mr-IN', voiceGender: 'female', voice: 'ishita', purpose: 'promise' },
+  { name: 'Ritu', spokenName: 'रितू', language: 'mr-IN', voiceGender: 'female', voice: 'ritu', purpose: 'feedback' },
+  { name: 'Priya', spokenName: 'प्रिया', language: 'hi-IN', voiceGender: 'female', voice: 'priya', purpose: 'reminder' },
+  { name: 'Ashutosh', spokenName: 'आशुतोष', language: 'hi-IN', voiceGender: 'male', voice: 'ashutosh', purpose: 'promise' },
+  { name: 'Shubh', spokenName: 'शुभ', language: 'hi-IN', voiceGender: 'male', voice: 'shubh', purpose: 'feedback' },
+  { name: 'Sanchita', spokenName: 'Sanchita', language: 'en-IN', voiceGender: 'female', voice: 'ishita', purpose: 'reminder' },
+  { name: 'Dev', spokenName: 'Dev', language: 'en-IN', voiceGender: 'male', voice: 'ratan', purpose: 'promise' },
 ];
 
 export const purposeLabel = (agent: ReadyAgent) => PURPOSES[agent.purpose].label;

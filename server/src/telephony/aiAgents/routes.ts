@@ -9,8 +9,9 @@ import type { User } from '../../types.ts';
 import { recordAuditLog } from '../../utils/dataVisibility.ts';
 import { requireVobizSelected } from '../usbIvr/routes.ts';
 import { AiCallError, AiCalls } from './calls.ts';
-import { ChatMessage, isSarvamConfigured, replySentences, SarvamError, speak, transcribe, VOICES } from './sarvam.ts';
+import { ChatMessage, isSarvamConfigured, replySentences, resolveVoice, SarvamError, speak, speakerOf, transcribe, VOICES } from './sarvam.ts';
 import { AiVoiceAgent, aiAgentStore } from './store.ts';
+import { matchVoiceGender } from './voiceGender.ts';
 
 const text = (max: number) => z.string().trim().max(max).default('');
 
@@ -20,8 +21,9 @@ const agentSchema = z.object({
   voiceGender: z.enum(['female', 'male']),
   voice: z
     .string()
-    .refine((id) => !id || VOICES.some((v) => v.id === id))
-    .default(''),
+    .default('')
+    .transform(speakerOf)
+    .refine((id) => !id || VOICES.some((v) => v.id === id)),
   speechRate: z.number().min(0.5).max(2).default(1),
   objective: text(500),
   instructions: text(8000),
@@ -88,7 +90,7 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
   router.get('/', (_req, res) => {
     const user = res.locals.user as User;
     res.json({
-      agents: aiAgentStore.agents.filter((a) => canAccess(user, a)),
+      agents: aiAgentStore.agents.filter((a) => canAccess(user, a)).map((a) => ({ ...a, voice: resolveVoice(a).id })),
       agencies: mockDb.agencies
         .filter((a) => !a.deletedAt && (user.role === 'Super Admin' || a.id === user.agencyId))
         .map((a) => ({ id: a.id, name: a.agencyName })),
@@ -245,7 +247,8 @@ export function createAiAgentsRouter(calls: AiCalls): Router {
 
     try {
       if (!parsed.data.audio) {
-        await sendReply(agent.greeting, speak(agent.greeting, agent, abort.signal));
+        const greeting = matchVoiceGender(agent.greeting, agent);
+        await sendReply(greeting, speak(greeting, agent, abort.signal));
       } else {
         const heard = await transcribe(Buffer.from(parsed.data.audio, 'base64'), agent.language, abort.signal);
         send({ type: 'heard', text: heard });

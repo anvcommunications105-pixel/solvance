@@ -1,12 +1,13 @@
 import { encodeWavBase64, VOICE_SAMPLE_RATE, VoiceTurnDetector } from '../../../../shared/voice/voiceTurn.ts';
 import { ChatMessage, PHONE_SAMPLE_RATE, replySentences, speakForPhone, transcribe } from './sarvam.ts';
 import type { AiVoiceAgent } from './store.ts';
+import { matchVoiceGender } from './voiceGender.ts';
 
 const OUT_RATE = PHONE_SAMPLE_RATE;
 const OUT_BYTES_PER_MS = (OUT_RATE * 2) / 1000;
 const OUT_CHUNK_BYTES = 20 * OUT_BYTES_PER_MS;
 /** Phone lines are quieter than a laptop microphone and carry little of the agent's own voice. */
-const PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3 };
+const PHONE_SPEECH = { speechLevel: 0.012, strictFactor: 3, endSilenceMs: 600 };
 const IDLE_MS = 10_000;
 const END_MARK = /\[END\]/gi;
 /** Vobiz does not promise to confirm playback, so the audio counts as played this long after it should have ended. */
@@ -36,7 +37,8 @@ const DISCLOSES = /स्वयंचलित|स्वचालित|एआ�
 
 /** What is said first on every call. It always says that an automated assistant is speaking. */
 export function openingLines(agent: AiVoiceAgent): string[] {
-  return DISCLOSES.test(agent.greeting) ? [agent.greeting] : [PHRASES[agent.language].disclosure, agent.greeting];
+  const greeting = matchVoiceGender(agent.greeting, agent);
+  return DISCLOSES.test(greeting) ? [greeting] : [PHRASES[agent.language].disclosure, greeting];
 }
 
 export interface TranscriptLine {
@@ -149,8 +151,7 @@ export class AiPhoneCall {
     try {
       const lines = openingLines(this.options.agent);
       const audio = lines.map((text) => speakForPhone(text, this.options.agent, turn.signal));
-      audio.forEach((a) => a.catch(() => undefined));
-      for (const [i, text] of lines.entries()) this.play(text, await audio[i]);
+      for (const [i, text] of lines.entries()) await this.play(text, audio[i], turn);
       this.endTurn(turn);
     } catch (err) {
       this.fail(turn, err, 'ai_error');
@@ -211,12 +212,8 @@ export class AiPhoneCall {
         const text = part.replace(END_MARK, '').trim();
         if (!text) continue;
         const audio = speakForPhone(text, agent, turn.signal);
+        sending = sending.then(() => this.play(text, audio, turn));
         // Handled by the await below. This only stops Node from reporting it early.
-        audio.catch(() => undefined);
-        sending = sending.then(async () => {
-          const pcm = await audio;
-          if (!turn.signal.aborted) this.play(text, pcm);
-        });
         sending.catch(() => undefined);
       }
       await sending;
@@ -248,35 +245,45 @@ export class AiPhoneCall {
     else void this.sayPhrase('sorry');
   }
 
-  private play(text: string, pcm: Buffer): void {
-    if (this.closed) return;
-    const line: TranscriptLine = { role: 'assistant', content: text, at: new Date().toISOString() };
-    const name = `say-${++this.counter}`;
-    this.transcript.push(line);
-    this.queued.push({ name, line });
-    this.playbackEndsAt = Math.max(Date.now(), this.playbackEndsAt) + pcm.length / OUT_BYTES_PER_MS;
-    for (let i = 0; i < pcm.length; i += OUT_CHUNK_BYTES) {
-      this.send({
-        event: 'playAudio',
-        streamId: this.streamId,
-        media: {
-          contentType: 'audio/x-l16',
-          sampleRate: OUT_RATE,
-          payload: pcm.subarray(i, i + OUT_CHUNK_BYTES).toString('base64'),
-        },
-      });
+  /** Passes the speech on to the phone while it is still being made. */
+  private async play(text: string, speech: AsyncIterable<Buffer>, turn: AbortController): Promise<void> {
+    let name = '';
+    let rest = Buffer.alloc(0);
+    for await (const pcm of speech) {
+      if (turn.signal.aborted || this.closed) return;
+      if (!name) {
+        name = `say-${++this.counter}`;
+        const line: TranscriptLine = { role: 'assistant', content: text, at: new Date().toISOString() };
+        this.transcript.push(line);
+        this.queued.push({ name, line });
+      }
+      this.playbackEndsAt = Math.max(Date.now(), this.playbackEndsAt) + pcm.length / OUT_BYTES_PER_MS;
+      rest = Buffer.concat([rest, pcm]);
+      while (rest.length >= OUT_CHUNK_BYTES) {
+        this.sendAudio(rest.subarray(0, OUT_CHUNK_BYTES));
+        rest = rest.subarray(OUT_CHUNK_BYTES);
+      }
     }
+    if (!name || turn.signal.aborted || this.closed) return;
+    if (rest.length > 0) this.sendAudio(rest);
     this.send({ event: 'checkpoint', streamId: this.streamId, name });
+  }
+
+  private sendAudio(pcm: Buffer): void {
+    this.send({
+      event: 'playAudio',
+      streamId: this.streamId,
+      media: { contentType: 'audio/x-l16', sampleRate: OUT_RATE, payload: pcm.toString('base64') },
+    });
   }
 
   private async sayPhrase(phrase: 'idle' | 'sorry' | 'bye'): Promise<void> {
     const { agent } = this.options;
-    const text = phrase === 'bye' && agent.closing ? agent.closing : PHRASES[agent.language][phrase];
+    const text = phrase === 'bye' && agent.closing ? matchVoiceGender(agent.closing, agent) : PHRASES[agent.language][phrase];
     const turn = this.beginTurn();
     try {
-      const pcm = await speakForPhone(text, agent, turn.signal);
+      await this.play(text, speakForPhone(text, agent, turn.signal), turn);
       if (turn.signal.aborted) return;
-      this.play(text, pcm);
       this.endTurn(turn);
     } catch (err) {
       this.fail(turn, err, 'ai_error');

@@ -1,4 +1,5 @@
 import type { AiVoiceAgent } from './store.ts';
+import { matchVoiceGender } from './voiceGender.ts';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -14,32 +15,42 @@ export interface Voice {
   gender: AiVoiceAgent['voiceGender'];
 }
 
-const voice = (id: string, label: string, language: Voice['language'], gender: Voice['gender']): Voice => ({ id, label, language, gender });
+/** The speakers of bulbul:v3. Each one speaks every language. Varun is left out, because it is a dramatic character voice. */
+const SPEAKERS: Record<Voice['gender'], string[]> = {
+  female: ['priya', 'ritu', 'ishita', 'suhani', 'neha', 'simran', 'pooja', 'kavya', 'shreya', 'roopa', 'tanya', 'shruti', 'kavitha', 'rupali'],
+  male: [
+    'ratan', 'shubh', 'ashutosh', 'aditya', 'rahul', 'rohan', 'amit', 'dev', 'manan', 'sumit', 'kabir', 'aayan', 'advait', 'anand', 'tarun',
+    'sunny', 'mani', 'gokul', 'vijay', 'mohit', 'rehan', 'soham',
+  ],
+};
+/** What Sarvam recommends for each language. The first of a gender is its default. */
+const RECOMMENDED: Record<Voice['language'], string[]> = {
+  'mr-IN': ['priya', 'ritu', 'ratan'],
+  'hi-IN': ['priya', 'suhani', 'shubh', 'ashutosh'],
+  'en-IN': ['ishita', 'ratan'],
+};
 
-/** Each voice was checked against the live API. The first of a language and gender is its default. */
-export const VOICES: Voice[] = [
-  voice('ishita_mr_conversational', 'Ishita, conversation', 'mr-IN', 'female'),
-  voice('ritu_mr_insurance', 'Ritu, insurance', 'mr-IN', 'female'),
-  voice('neha_mr_narration', 'Neha, narration', 'mr-IN', 'female'),
-  voice('nilesh_mr_conversation', 'Nilesh, conversation', 'mr-IN', 'male'),
-  voice('soham_mr_narration', 'Soham, narration', 'mr-IN', 'male'),
-  voice('ritu_hi_customer', 'Ritu, customer service', 'hi-IN', 'female'),
-  voice('priya_hi_recovery', 'Priya, recovery', 'hi-IN', 'female'),
-  voice('simran_hi_recovery', 'Simran, recovery', 'hi-IN', 'female'),
-  voice('shubh_hi_customer', 'Shubh, customer service', 'hi-IN', 'male'),
-  voice('ratan_hi_recovery', 'Ratan, recovery', 'hi-IN', 'male'),
-  voice('simran_en_customer', 'Simran, customer service', 'en-IN', 'female'),
-  voice('sanchita_en_recovery', 'Sanchita, recovery', 'en-IN', 'female'),
-  voice('dev_en_conversational', 'Dev, conversation', 'en-IN', 'male'),
-  voice('shubh_en_recovery', 'Shubh, recovery', 'en-IN', 'male'),
-];
+export const VOICES: Voice[] = (Object.keys(RECOMMENDED) as Voice['language'][]).flatMap((language) =>
+  (['female', 'male'] as const).flatMap((gender) => {
+    const best = RECOMMENDED[language].filter((id) => SPEAKERS[gender].includes(id));
+    return [...best, ...SPEAKERS[gender].filter((id) => !best.includes(id))].map((id) => ({
+      id,
+      label: `${id[0].toUpperCase()}${id.slice(1)}${best.includes(id) ? ', recommended' : ''}`,
+      language,
+      gender,
+    }));
+  }),
+);
+
+/** Agents saved before the move to bulbul:v3 have voices such as "neha_mr_narration". */
+export const speakerOf = (voiceId = ''): string => voiceId.split('_')[0];
 
 type VoiceSettings = Pick<AiVoiceAgent, 'language' | 'voiceGender' | 'voice' | 'speechRate'>;
 
 export function resolveVoice(settings: VoiceSettings): Voice {
   const sameLanguage = VOICES.filter((v) => v.language === settings.language);
   return (
-    sameLanguage.find((v) => v.id === settings.voice) ??
+    sameLanguage.find((v) => v.id === speakerOf(settings.voice) && v.gender === settings.voiceGender) ??
     sameLanguage.find((v) => v.gender === settings.voiceGender) ??
     sameLanguage[0]
   );
@@ -89,48 +100,87 @@ export async function transcribe(
   return data.transcript?.trim() || '';
 }
 
-async function synthesize(text: string, agent: VoiceSettings, signal: AbortSignal, format: object): Promise<string> {
-  // The English spelling is read out as "Solvency" or "Solutions" by Marathi and Hindi voices.
-  const spoken = agent.language === 'en-IN' ? text : text.replace(/solvance/gi, 'सॉल्व्हन्स');
-  const res = await call(
-    '/text-to-speech',
-    {
-      text: spoken,
-      language_code: agent.language,
-      speaker: resolveVoice(agent).id,
-      model: 'bulbul:v4-flash',
-      pace: agent.speechRate,
-      enable_preprocessing: true,
-      // A little above the default of 0.6, for livelier speech.
-      temperature: 0.75,
-      ...format,
-    },
-    signal,
-  );
+function speechRequest(text: string, agent: VoiceSettings) {
+  const own = matchVoiceGender(text, agent);
+  return {
+    // The English spelling is read out as "Solvency" or "Solutions" by Marathi and Hindi voices.
+    text: agent.language === 'en-IN' ? own : own.replace(/solvance/gi, 'सॉल्व्हन्स'),
+    language_code: agent.language,
+    speaker: resolveVoice(agent).id,
+    model: 'bulbul:v3',
+    pace: agent.speechRate,
+    enable_preprocessing: true,
+  };
+}
+
+/** Returns base64 MP3. */
+export async function speak(text: string, agent: VoiceSettings, signal: AbortSignal): Promise<string> {
+  const res = await call('/text-to-speech', { ...speechRequest(text, agent), output_audio_codec: 'mp3' }, signal);
   const audio = ((await res.json()) as { audios?: string[] }).audios?.[0];
   if (!audio) throw new SarvamError('Sarvam returned no speech. Try again.');
   return audio;
 }
 
-/** Returns base64 MP3. */
-export function speak(text: string, agent: VoiceSettings, signal: AbortSignal): Promise<string> {
-  return synthesize(text, agent, signal, { output_audio_codec: 'mp3' });
-}
-
 export const PHONE_SAMPLE_RATE = 16_000;
 /** Sarvam speaks at full volume, which sounds distorted after phone compression. */
 const PHONE_VOLUME = 0.6;
+const WAV_HEADER_BYTES = 44;
 
-/** Returns raw 16-bit mono samples at PHONE_SAMPLE_RATE. */
-export async function speakForPhone(text: string, agent: VoiceSettings, signal: AbortSignal): Promise<Buffer> {
-  const format = { output_audio_codec: 'linear16', speech_sample_rate: PHONE_SAMPLE_RATE };
-  const audio = Buffer.from(await synthesize(text, agent, signal, format), 'base64');
-  // Sarvam sometimes wraps the samples in a WAV file. The header would be heard as a click.
-  const data = audio.toString('latin1', 0, 4) === 'RIFF' ? audio.indexOf('data', 12, 'latin1') : -1;
-  const samples = data < 0 ? audio : audio.subarray(data + 8);
-  const pcm = Buffer.alloc(samples.length - (samples.length % 2));
-  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(samples.readInt16LE(i) * PHONE_VOLUME), i);
-  return pcm;
+/**
+ * Lifts the sounds around 2.5 kHz, which make speech clear. A phone line cuts everything above 3.4 kHz,
+ * so voices that are warm on a computer sound muffled on a call. Returns a filter for 16-bit samples.
+ */
+export function phoneClarity(): (pcm: Buffer) => Buffer {
+  const gain = 10 ** (5 / 40);
+  const w = (2 * Math.PI * 2500) / PHONE_SAMPLE_RATE;
+  const alpha = Math.sin(w) / (2 * 0.8);
+  const a0 = 1 + alpha / gain;
+  const [b0, b1, b2, a1, a2] = [1 + alpha * gain, -2 * Math.cos(w), 1 - alpha * gain, -2 * Math.cos(w), 1 - alpha / gain].map((v) => v / a0);
+  let [x1, x2, y1, y2] = [0, 0, 0, 0];
+  return (pcm) => {
+    const out = Buffer.alloc(pcm.length);
+    for (let i = 0; i < pcm.length; i += 2) {
+      const x = pcm.readInt16LE(i);
+      const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      [x2, x1, y2, y1] = [x1, x, y1, y];
+      out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(y * PHONE_VOLUME))), i);
+    }
+    return out;
+  };
+}
+
+/**
+ * Asks for speech at once and gives it piece by piece, as raw 16-bit mono samples at PHONE_SAMPLE_RATE.
+ * The first piece arrives long before the whole sentence is ready.
+ */
+export function speakForPhone(text: string, agent: VoiceSettings, signal: AbortSignal): AsyncIterable<Buffer> {
+  const response = call(
+    '/text-to-speech/stream',
+    { ...speechRequest(text, agent), output_audio_codec: 'linear16', speech_sample_rate: PHONE_SAMPLE_RATE },
+    signal,
+  );
+  // Handled when the speech is read. This only stops Node from reporting it early.
+  response.catch(() => undefined);
+  return (async function* () {
+    const res = await response;
+    if (!res.body) throw new SarvamError('Sarvam returned no speech. Try again.');
+    const filter = phoneClarity();
+    let rest = Buffer.alloc(0);
+    let started = false;
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      rest = Buffer.concat([rest, chunk]);
+      if (!started) {
+        if (rest.length < WAV_HEADER_BYTES) continue;
+        // The header of a WAV file would be heard as a click.
+        if (rest.toString('latin1', 0, 4) === 'RIFF') rest = rest.subarray(WAV_HEADER_BYTES);
+        started = true;
+      }
+      const whole = rest.length - (rest.length % 2);
+      if (whole > 0) yield filter(rest.subarray(0, whole));
+      rest = rest.subarray(whole);
+    }
+    if (!started) throw new SarvamError('Sarvam returned no speech. Try again.');
+  })();
 }
 
 export interface PhoneContext {
@@ -158,6 +208,13 @@ const SPEAKING_STYLE: Record<AiVoiceAgent['language'], string> = {
   'hi-IN':
     'Use everyday spoken Hindi, as in a friendly phone call: "अच्छा", "जी", "कोई बात नहीं". Use the English words people use, such as payment, EMI, message, written in English letters. Avoid bookish words such as "भुगतान", "उपलब्ध", "कृपया".',
   'en-IN': 'Use relaxed everyday Indian English with contractions, such as "okay", "no problem", "I see".',
+};
+
+/** How the agent speaks about itself. */
+const OWN_FORMS: Record<AiVoiceAgent['language'], Record<AiVoiceAgent['voiceGender'], string>> = {
+  'mr-IN': { female: ', such as "मी बोलतेय, सांगते, करते"', male: ', such as "मी बोलतोय, सांगतो, करतो"' },
+  'hi-IN': { female: ', such as "बोल रही हूँ, बताती हूँ"', male: ', such as "बोल रहा हूँ, बताता हूँ"' },
+  'en-IN': { female: '', male: '' },
 };
 
 /** Shows the tone. The model follows examples better than descriptions. */
@@ -195,8 +252,8 @@ export function buildSystemPrompt(agent: AiVoiceAgent, phone?: PhoneContext): st
     ['Follow-up rules', agent.followUpRules],
     ['Closing message', agent.closing],
   ];
-  return [
-    `You are ${agent.name}, an automated voice assistant in a live spoken conversation. Your voice is ${agent.voiceGender}, so use ${agent.voiceGender} word forms for yourself.`,
+  const prompt = [
+    `You are ${agent.name}, an automated voice assistant in a live spoken conversation. Your voice is ${agent.voiceGender}, so use ${agent.voiceGender} word forms for yourself${OWN_FORMS[agent.language][agent.voiceGender]}.`,
     `Speak ${LANGUAGE_NAMES[agent.language]} in its native script unless the person clearly prefers another language.`,
     ...sections.filter(([, text]) => text).map(([title, text]) => `${title}:\n${text}`),
     ...(phone ? [`Phone call:\n${phoneRules(phone)}`] : []),
@@ -225,6 +282,8 @@ export function buildSystemPrompt(agent: AiVoiceAgent, phone?: PhoneContext): st
       'Write only the words to be spoken. No markdown, lists, emoji or symbols.',
     ].join('\n'),
   ].join('\n\n');
+  // Staff may have written the instructions for another voice.
+  return matchVoiceGender(prompt, agent);
 }
 
 /** Stands for picking up, because the model expects the user to speak first and the agent must see its own greeting. */
@@ -282,12 +341,12 @@ export async function* replySentences(
       if (end && end.index >= MIN_SENTENCE_CHARS) {
         const cut = end.index + end[0].length;
         isFirst = false;
-        yield text.slice(0, cut).trim();
+        yield matchVoiceGender(text.slice(0, cut).trim(), agent);
         text = text.slice(cut);
       }
     }
   }
-  if (text.trim()) yield text.trim();
+  if (text.trim()) yield matchVoiceGender(text.trim(), agent);
 }
 
 export interface CallSummary {

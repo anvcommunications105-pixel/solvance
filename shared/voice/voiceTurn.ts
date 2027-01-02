@@ -28,7 +28,7 @@ export class VoiceTurnDetector {
   private started = false;
   private noiseLevel = 0;
 
-  constructor(private readonly sensitivity: { speechLevel: number; strictFactor: number } = MICROPHONE) {}
+  constructor(private readonly sensitivity: { speechLevel: number; strictFactor: number; endSilenceMs?: number } = MICROPHONE) {}
 
   get isSpeaking(): boolean {
     return this.speechMs > 0;
@@ -71,7 +71,7 @@ export class VoiceTurnDetector {
       }
       return { started, utterance: null };
     }
-    if (this.silenceMs < END_SILENCE_MS && this.totalMs < MAX_TURN_MS) return { started, utterance: null };
+    if (this.silenceMs < (this.sensitivity.endSilenceMs ?? END_SILENCE_MS) && this.totalMs < MAX_TURN_MS) return { started, utterance: null };
 
     const utterance = new Float32Array(this.chunks.reduce((n, c) => n + c.length, 0));
     let offset = 0;
